@@ -121,13 +121,23 @@ FluentWindowBase {
         }
         if (key === "plugins") {
             var list = (typeof UtilsBackend !== "undefined" && UtilsBackend && UtilsBackend.extraSettings) ? UtilsBackend.extraSettings : []
-            var out = []
+            var out = [
+                { title: qsTr("设置页"), source: PathManager.qml("pages/settings/Plugins.qml"), properties: {}, action: "pluginsPage" },
+                { title: qsTr("插件广场"), source: "", properties: {}, action: "openPlaza" }
+            ]
+            var pluginEntries = []
             for (var i = 0; i < list.length; i++) {
-                out.push({
+                pluginEntries.push({
                     title: list[i].title || list[i].id || "Plugin",
                     source: String(list[i].page || ""),
-                    properties: list[i].properties || {}
+                    properties: list[i].properties || {},
+                    kind: "pluginPage"
                 })
+            }
+            if (pluginEntries.length > 0) {
+                // 只有下面确实有插件设置页时才插入分隔符，且只插入这一个
+                out.push({ separator: true })
+                for (var j = 0; j < pluginEntries.length; j++) out.push(pluginEntries[j])
             }
             return out
         }
@@ -152,7 +162,8 @@ FluentWindowBase {
         if (s.indexOf("pages/settings/Update.qml") >= 0) return "update"
         var pl = menuModel("plugins")
         for (var k = 0; k < pl.length; k++) {
-            if (String(pl[k].source) === s) return "plugins"
+            if (pl[k].separator === true) continue
+            if (pl[k].kind === "pluginPage" && String(pl[k].source) === s) return "plugins"
         }
         return ""
     }
@@ -232,8 +243,10 @@ FluentWindowBase {
         for (var n = 0; n < noticeList.length; n++)
             index.push({ title: noticeList[n].title, sub: qsTr("通知与时间"), source: String(noticeList[n].source), key: "notice", properties: {}, words: "notice time" })
         var pluginList = root.menuModel("plugins")
-        for (var k = 0; k < pluginList.length; k++)
+        for (var k = 0; k < pluginList.length; k++) {
+            if (pluginList[k].separator === true || pluginList[k].kind !== "pluginPage") continue
             index.push({ title: pluginList[k].title, sub: qsTr("插件设置页"), source: String(pluginList[k].source), key: "plugins", properties: pluginList[k].properties || {}, words: "plugin 插件 设置" })
+        }
         var kw = root.searchKeywordEntries()
         for (var m = 0; m < kw.length; m++) {
             var e = kw[m]
@@ -274,6 +287,14 @@ FluentWindowBase {
         root.pageKey = t.key
         root.loadPage(t.source, {})
         root.syncHighlight()
+    }
+
+    function openPluginsSettingsPage() {
+        root.openMenu = ""
+        root.collapseSearch()
+        for (var i = 0; i < root.tabs.length; i++) {
+            if (root.tabs[i].key === "plugins") { root.selectTab(i, true); return }
+        }
     }
 
     function selectSub(item, groupKey) {
@@ -1052,21 +1073,25 @@ FluentWindowBase {
                 y: 8
                 width: parent.width - 16
                 spacing: 2
+                property var rows: root.menuModel(dropdown.modelKey)
                 height: menuHeight
                 property real menuHeight: {
-                    var n = menuRepeater.count
-                    return n * 46 + Math.max(0, n - 1) * 2
+                    var n = rows.length
+                    var total = 0
+                    for (var i = 0; i < n; i++) total += rows[i].separator === true ? 13 : 46
+                    return total + Math.max(0, n - 1) * 2
                 }
 
                 Repeater {
                     id: menuRepeater
-                    model: root.menuModel(dropdown.modelKey)
+                    model: menuColumn.rows
                     delegate: Item {
                         id: menuRow
+                        readonly property bool isSeparator: modelData.separator === true
                         width: menuColumn.width
-                        height: 46
-                        property bool active: String(modelData.source) === root.pageSource
-                        scale: rowMouse.pressed ? 0.95 : 1.0
+                        height: isSeparator ? 13 : 46
+                        property bool active: !isSeparator && String(modelData.source) === root.pageSource
+                        scale: (rowMouse.pressed && !isSeparator) ? 0.95 : 1.0
                         Behavior on scale {
                             NumberAnimation {
                                 duration: rowMouse.pressed ? 90 : 420
@@ -1077,6 +1102,7 @@ FluentWindowBase {
                         }
 
                         Rectangle {
+                            visible: !menuRow.isSeparator
                             anchors.fill: parent
                             radius: 15
                             color: menuRow.active
@@ -1085,6 +1111,7 @@ FluentWindowBase {
                             Behavior on color { ColorAnimation { duration: 130 } }
                         }
                         Text {
+                            visible: !menuRow.isSeparator
                             anchors.left: parent.left
                             anchors.leftMargin: 16
                             anchors.verticalCenter: parent.verticalCenter
@@ -1107,13 +1134,33 @@ FluentWindowBase {
                             font.bold: true
                             renderType: Text.NativeRendering
                         }
-                        HoverHandler { id: rowHover }
+                        Rectangle {
+                            visible: menuRow.isSeparator
+                            anchors.centerIn: parent
+                            width: parent.width - 16
+                            height: 1
+                            color: root.darkMode ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(0.18, 0.24, 0.28, 0.16)
+                        }
+                        HoverHandler { id: rowHover; enabled: !menuRow.isSeparator }
                         MouseArea {
                             id: rowMouse
+                            visible: !menuRow.isSeparator
+                            enabled: !menuRow.isSeparator
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: root.selectSub(modelData, root.openMenu)
+                            onClicked: {
+                                if (modelData.action === "openPlaza") {
+                                    root.openMenu = ""
+                                    WindowManager.openPlaza()
+                                    return
+                                }
+                                if (modelData.action === "pluginsPage") {
+                                    root.openPluginsSettingsPage()
+                                    return
+                                }
+                                root.selectSub(modelData, root.openMenu)
+                            }
                         }
                     }
                 }
