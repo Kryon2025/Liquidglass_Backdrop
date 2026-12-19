@@ -1336,6 +1336,17 @@ class Plugin(CW2Plugin):
         self.integrator = Integrator(app)
         # 插件首次加载时：若主题尚未安装，自动安装内置主题文件。
         self.integrator.ensure_theme()
+        # 安装插件 / 重启加载时自动注入官网风宿主补丁（不自动启用小组件液态玻璃主题）。
+        # CW2 先加载插件、后创建窗口，所以安装后重启首次加载即可看到新的官网风界面，无需再点应用/再重启。
+        try:
+            pst = self.integrator.patch_status()
+            if pst.get("status") != "applied" and pst.get("can_apply"):
+                if self.integrator.apply_patch():
+                    # 此刻窗口尚未创建，补丁会在本次启动立即生效，不应显示“等待重启”。
+                    self.integrator._applied_this_session = False
+                    self.integrator._message = "官网风补丁已自动应用（v%s）。" % self.integrator.patch_status().get("version", "")
+        except Exception:
+            pass
         # Beta：仅自动安装缺失的主题文件；不自动切换当前主题（需要用户在设置页手动「启用液态玻璃主题」）。
         # 卸载检测：宿主 uninstallPlugin 先排队 pending_operations，这里轮询到后立即恢复宿主文件、
         # 移除主题目录与插件配置（普通退出/禁用不触发）。
