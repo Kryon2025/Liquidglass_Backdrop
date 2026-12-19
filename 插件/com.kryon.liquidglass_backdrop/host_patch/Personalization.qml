@@ -6,7 +6,7 @@ import Qt5Compat.GraphicalEffects
 import ClassWidgets.Components
 
 // Liquid Glass · theme card Beta badge support (modelData.beta === true)
-// @liquidglass-host-patch 0.1.0
+// @liquidglass-host-patch 0.2.0
 FluentPage {
     id: root
     title: qsTr("Personalization")

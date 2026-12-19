@@ -8,7 +8,7 @@ import Qt.labs.settings as QtSettings
 
 
 // Liquid Glass · website-style Schedule Editor shell
-// @liquidglass-host-patch 0.1.0
+// @liquidglass-host-patch 0.2.0
 FluentWindowBase {
     id: settingsWindow
     readonly property string liquidGlassSpecialMode: liquidGlassUiMode.specialMode

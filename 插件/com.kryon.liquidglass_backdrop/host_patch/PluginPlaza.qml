@@ -8,7 +8,7 @@ import Qt.labs.settings as QtSettings
 
 
 // Liquid Glass · website-style Plugin Plaza window.
-// @liquidglass-host-patch 0.1.0
+// @liquidglass-host-patch 0.2.0
 FluentWindowBase {
     id: root
     readonly property string liquidGlassSpecialMode: liquidGlassUiMode.specialMode

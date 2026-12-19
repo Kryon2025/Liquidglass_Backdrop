@@ -7,7 +7,7 @@ import ClassWidgets.Components
 import Qt.labs.settings as QtSettings
 
 // Liquid Glass · website-style Settings window.
-// @liquidglass-host-patch 0.1.0
+// @liquidglass-host-patch 0.2.0
 // Top pill navigation, About/Update on the right, expandable sub-menus for
 // Notification & Time and for plugin settings pages, springy rebound effects.
 FluentWindowBase {

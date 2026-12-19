@@ -1,5 +1,5 @@
 // Liquid Glass · website-style liquid glass backdrop for What's New
-// @liquidglass-host-patch 0.1.0
+// @liquidglass-host-patch 0.2.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts

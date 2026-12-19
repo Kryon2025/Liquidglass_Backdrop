@@ -7,7 +7,7 @@ import ClassWidgets.Components
 
 
 // Liquid Glass · 颜色模式下拉新增「液态玻璃 · 流光浅色 / 深海暗色」特别模式
-// @liquidglass-host-patch 0.1.0
+// @liquidglass-host-patch 0.2.0
 FluentPage {
     title: qsTr("General")
     id: generalPage
