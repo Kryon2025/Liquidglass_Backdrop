@@ -319,7 +319,7 @@ def _settings_path() -> Path:
 # 插件自带的「官网风设置页 + 插件广场」宿主补丁 + 主题文件 集成管理
 # ---------------------------------------------------------------------------
 PLUGIN_DIR = Path(__file__).resolve().parent
-PATCH_VERSION = "0.2.0"
+PATCH_VERSION = "0.3.0"
 THEME_ID = "kryon.liquid_glass"
 THEME_DIR_NAME = "liquid_glass"
 

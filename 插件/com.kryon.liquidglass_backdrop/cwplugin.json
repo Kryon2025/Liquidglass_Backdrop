@@ -1,8 +1,8 @@
 {
   "id": "com.kryon.liquidglass_backdrop",
   "name": "类液态玻璃主题",
-  "version": "0.2.0",
-  "api_version": "~=0.7.2",
+  "version": "0.3.0",
+  "api_version": "~=0.7.0",
   "entry": "main.py",
   "author": "Kryon",
   "description": "与ClassWidgets2官网相似的设置页风格，以及类液态玻璃小组件窗口。警告：会对主程序注入补丁，建议备份主程序文件。",

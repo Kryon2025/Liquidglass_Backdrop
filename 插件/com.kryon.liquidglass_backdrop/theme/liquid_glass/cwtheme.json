@@ -3,7 +3,7 @@
   "name": "Liquid Glass 液态玻璃",
   "description": "Beta · Apple Liquid Glass style theme with real edge refraction, chromatic fringing and specular highlights; falls back automatically on low-end devices. 液态玻璃主题：真实边缘折射、色散彩边与镜面高光，低端设备自动降级。 Clearer transparency: reduced white veil and neutral tint for natural liquid glass.",
   "author": "Kryon",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "api_version": ">=2.0.0",
   "preview": "preview.png",
   "color": "#8AB4F8",

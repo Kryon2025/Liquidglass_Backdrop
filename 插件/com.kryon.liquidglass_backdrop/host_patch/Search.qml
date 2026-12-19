@@ -5,7 +5,7 @@ import ClassWidgets.Components
 import Qt.labs.settings as QtSettings
 
 // Liquid Glass · search bar moved into the Search page (no longer in Plaza title bar).
-// @liquidglass-host-patch 0.2.0
+// @liquidglass-host-patch 0.3.0
 FluentPage {
     id: root
     title: root.hasQuery ? "\u201C" + root.query + "\u201D" : qsTr("Search")

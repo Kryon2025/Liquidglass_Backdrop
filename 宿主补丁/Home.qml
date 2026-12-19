@@ -6,7 +6,7 @@ import Qt5Compat.GraphicalEffects
 import ClassWidgets.Components
 
 // Liquid Glass · 颜色模式下拉新增「液态玻璃 · 流光浅色 / 深海暗色」特别模式
-// @liquidglass-host-patch 0.2.0
+// @liquidglass-host-patch 0.3.0
 FluentPage {
     id: root
 
