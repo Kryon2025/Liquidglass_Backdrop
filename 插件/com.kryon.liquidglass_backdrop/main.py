@@ -650,6 +650,60 @@ class Integrator:
             self._message = "安装主题失败：%s" % exc
             return False
 
+    # ---- 主机图标（CW2 新图标）自动应用 / 卸载恢复 ----
+    CW2_ICON_FILES = ("logo.png", "logo.ico", "tray_icon.png")
+
+    def _cw2_icon_source_dir(self) -> Path:
+        return Path(__file__).resolve().parent / "cw2_icons"
+
+    def _cw2_icon_backup_dir(self) -> Path:
+        return self.data_dir / "configs" / "plugins" / PLUGIN_ID / "cw2_icon_backups"
+
+    def ensure_cw2_icons(self) -> bool:
+        """把插件内置的新 CW2 图标写入程序 assets/images；首次改前备份官方原版。"""
+        changed = False
+        try:
+            src_dir = self._cw2_icon_source_dir()
+            target_dir = self.root / "assets" / "images"
+            backup_dir = self._cw2_icon_backup_dir()
+            backup_dir.mkdir(parents=True, exist_ok=True)
+            for name in self.CW2_ICON_FILES:
+                src = src_dir / name
+                dst = target_dir / name
+                if not src.exists() or not dst.exists():
+                    continue
+                src_bytes = src.read_bytes()
+                dst_bytes = dst.read_bytes()
+                if _sha_norm(src_bytes) == _sha_norm(dst_bytes):
+                    continue
+                original = backup_dir / (name + ".original")
+                if not original.exists():
+                    original.write_bytes(dst_bytes)
+                dst.write_bytes(src_bytes)
+                changed = True
+        except Exception:
+            pass
+        return changed
+
+    def restore_cw2_icons(self) -> bool:
+        """卸载时还原官方原版 CW2 图标（仅当存在备份）。"""
+        restored = False
+        try:
+            backup_dir = self._cw2_icon_backup_dir()
+            target_dir = self.root / "assets" / "images"
+            for name in self.CW2_ICON_FILES:
+                original = backup_dir / (name + ".original")
+                dst = target_dir / name
+                if original.exists() and dst.exists():
+                    try:
+                        dst.write_bytes(original.read_bytes())
+                        restored = True
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+        return restored
+
     def ensure_theme(self):
         """首次加载时：仅当主题尚未安装，自动安装内置主题文件（不改其它主题）。"""
         try:
@@ -763,6 +817,11 @@ class Integrator:
             try:
                 if cfg is not None and hasattr(cfg, "save"):
                     cfg.save(silent=True)
+            except Exception:
+                pass
+            # 还原官方原版 CW2 图标（必须在删除备份目录之前）
+            try:
+                self.restore_cw2_icons()
             except Exception:
                 pass
             # 移除插件自己的 settings/state/backups（桌面配置目录）
@@ -1342,6 +1401,11 @@ class Plugin(CW2Plugin):
         self.integrator = Integrator(app)
         # 插件首次加载时：若主题尚未安装，自动安装内置主题文件。
         self.integrator.ensure_theme()
+        # 安装/加载时应用新的 CW2 图标（首次备份原版，卸载时恢复）
+        try:
+            self.integrator.ensure_cw2_icons()
+        except Exception:
+            pass
         # 安装插件 / 重启加载时自动注入官网风宿主补丁（不自动启用小组件液态玻璃主题）。
         # CW2 先加载插件、后创建窗口，所以安装后重启首次加载即可看到新的官网风界面，无需再点应用/再重启。
         try:
