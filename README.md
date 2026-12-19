@@ -2,7 +2,7 @@
 
 **Class Widgets 2 的液态玻璃主题全家桶（v0.1.0 · Beta）** · 插件 id：`com.kryon.liquidglass_backdrop` · 插件 API `~=0.7.0`
 
-一个插件包，把 Class Widgets 2 的整套界面带进**类液态玻璃（Liquid Glass）**时代：不只是半透明毛玻璃，而是带折射、色散、高光与弹性的玻璃质感；同时内置**全新的设置窗口全局搜索**，让设置项触手可及。
+一个 Class Widgets 2 插件，包含**类液态玻璃主题**、官网风窗口补丁和**全新的全局搜索**。
 
 > **当前版本：0.1.0（Beta）** · 已用官方 SDK 0.7.2 的 `cw-plugin-pack` 打包
 
