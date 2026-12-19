@@ -274,8 +274,8 @@ model: ListModel {
     ListElement { text: qsTr("Light") }
     ListElement { text: qsTr("Dark") }
     ListElement { text: qsTr("Use system setting") }
-    ListElement { text: qsTr("液态玻璃 · 流光浅色") }
-    ListElement { text: qsTr("液态玻璃 · 深海暗色") }
+    ListElement { text: qsTr("流光浅色") }
+    ListElement { text: qsTr("深海暗色") }
 }
 currentIndex: {
     var win = Window.window
