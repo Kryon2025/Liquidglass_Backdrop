@@ -37,11 +37,11 @@ FluentWindowBase {
     // 深色直接使用 RinUI 原版 Dark 的黑色体系（#202020 背景、白色文字、中性灰玻璃）
     readonly property color ink: darkMode ? "#FFFFFF" : "#133246"
     readonly property color inkSoft: darkMode ? Qt.rgba(1, 1, 1, 0.6047) : Qt.rgba(0.12, 0.28, 0.38, 0.62)
-    readonly property color glassFill: darkMode ? Qt.rgba(1, 1, 1, 0.0605) : Qt.rgba(1, 1, 1, 0.60)
-    readonly property color glassBorder: darkMode ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.92)
-    readonly property color hoverFill: darkMode ? Qt.rgba(1, 1, 1, 0.0837) : Qt.rgba(1, 1, 1, 0.60)
-    readonly property color activeFill: darkMode ? Qt.rgba(1, 1, 1, 0.09) : Qt.rgba(1, 1, 1, 0.96)
-    readonly property color activeBorder: darkMode ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(0.66, 0.86, 0.95, 0.85)
+    readonly property color glassFill: darkMode ? Qt.rgba(1, 1, 1, 0.0605) : Qt.rgba(1, 1, 1, 0.86)
+    readonly property color glassBorder: darkMode ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(0.18, 0.24, 0.28, 0.14)
+    readonly property color hoverFill: darkMode ? Qt.rgba(1, 1, 1, 0.0837) : Qt.rgba(0.96, 0.97, 0.98, 0.96)
+    readonly property color activeFill: darkMode ? Qt.rgba(1, 1, 1, 0.09) : Qt.rgba(1, 1, 1, 0.98)
+    readonly property color activeBorder: darkMode ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(0.25, 0.66, 0.80, 0.42)
     readonly property color menuBg: darkMode ? "#FF2C2C2C" : "#FAFFFFFF"
 
     // ---- 全局搜索（左上角图标，点击展开） ----
@@ -341,9 +341,9 @@ FluentWindowBase {
             anchors.fill: parent
             radius: Theme.currentTheme.appearance.windowRadius
             gradient: Gradient {
-                GradientStop { position: 0.0; color: root.darkMode ? "#202020" : "#F9FDFF" }
-                GradientStop { position: 0.45; color: root.darkMode ? "#202020" : "#E7F6FD" }
-                GradientStop { position: 1.0; color: root.darkMode ? "#202020" : "#DDF1FB" }
+                GradientStop { position: 0.0; color: root.darkMode ? "#202020" : "#FFFFFF" }
+                GradientStop { position: 0.45; color: root.darkMode ? "#202020" : "#FFFFFF" }
+                GradientStop { position: 1.0; color: root.darkMode ? "#202020" : "#FFFFFF" }
             }
         }
         Canvas {
@@ -368,11 +368,7 @@ FluentWindowBase {
                     ctx.fillRect(x - r, y - r, r * 2, r * 2)
                 }
                 if (!dark) {
-                    glow(w * 0.17, h * 0.12, w * 0.55, "138,222,248", 0.80)
-                    glow(w * 0.88, h * 0.02, w * 0.42, "122,208,242", 0.70)
-                    glow(w * 0.66, h * 0.84, w * 0.50, "176,220,250", 0.55)
-                    glow(w * 0.05, h * 0.86, w * 0.38, "255,255,255", 0.95)
-                    glow(w * 0.52, h * 0.26, w * 0.30, "255,255,255", 0.55)
+                    // 浅色：纯白背景，不绘制青色光斑
                 }
             }
             Component.onCompleted: requestPaint()
@@ -459,7 +455,7 @@ FluentWindowBase {
                 width: navShell.width
                 height: navShell.height
                 radius: height / 2
-                color: root.darkMode ? "#44000000" : "#222A86A8"
+                color: root.darkMode ? "#44000000" : "#22000000"
             }
             Rectangle {
                 id: navShell
@@ -650,7 +646,7 @@ FluentWindowBase {
                                 verticalOffset: 4
                                 radius: 14
                                 samples: 17
-                                color: root.darkMode ? "#44000000" : "#222A86A8"
+                                color: root.darkMode ? "#44000000" : "#22000000"
                             }
                         }
                         Icon {
@@ -803,7 +799,7 @@ FluentWindowBase {
                     radius: 22
                     color: root.menuBg
                     border.width: 1
-                    border.color: root.darkMode ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.95)
+                    border.color: root.darkMode ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(0.18, 0.24, 0.28, 0.16)
                     layer.enabled: true
                     layer.effect: DropShadow {
                         transparentBorder: true
@@ -901,7 +897,7 @@ FluentWindowBase {
             anchors.topMargin: 16
             anchors.bottomMargin: -4
             radius: contentCard.radius
-            color: root.darkMode ? "#66000000" : "#33126B92"
+            color: root.darkMode ? "#66000000" : "#22000000"
             opacity: 0.55
             layer.enabled: true
             layer.effect: FastBlur { radius: 26; transparentBorder: true }
@@ -915,9 +911,9 @@ FluentWindowBase {
             width: stage.width - 56
             height: stage.height - y - 24
             radius: 28
-            color: root.darkMode ? Qt.rgba(1, 1, 1, 0.0512) : Qt.rgba(1, 1, 1, 0.46)
+            color: root.darkMode ? Qt.rgba(1, 1, 1, 0.0512) : Qt.rgba(1, 1, 1, 0.78)
             border.width: 1
-            border.color: root.darkMode ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.90)
+            border.color: root.darkMode ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0.18, 0.24, 0.28, 0.12)
             clip: true
             z: 2
 
@@ -988,7 +984,7 @@ FluentWindowBase {
                 radius: 22
                 color: root.menuBg
                 border.width: 1
-                border.color: root.darkMode ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.95)
+                border.color: root.darkMode ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(0.18, 0.24, 0.28, 0.16)
                 layer.enabled: true
                 layer.effect: DropShadow {
                     transparentBorder: true

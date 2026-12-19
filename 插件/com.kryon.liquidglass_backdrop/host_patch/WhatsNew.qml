@@ -108,9 +108,9 @@ ApplicationWindow {
         z: -100
         radius: Theme.currentTheme.appearance.windowRadius
         gradient: Gradient {
-            GradientStop { position: 0.0; color: Theme.currentTheme.isDark ? "#202020" : "#F9FDFF" }
-            GradientStop { position: 0.45; color: Theme.currentTheme.isDark ? "#202020" : "#E7F6FD" }
-            GradientStop { position: 1.0; color: Theme.currentTheme.isDark ? "#202020" : "#DDF1FB" }
+            GradientStop { position: 0.0; color: Theme.currentTheme.isDark ? "#202020" : "#FFFFFF" }
+            GradientStop { position: 0.45; color: Theme.currentTheme.isDark ? "#202020" : "#FFFFFF" }
+            GradientStop { position: 1.0; color: Theme.currentTheme.isDark ? "#202020" : "#FFFFFF" }
         }
     }
 

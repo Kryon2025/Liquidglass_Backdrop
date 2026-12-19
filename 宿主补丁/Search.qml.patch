@@ -104,12 +104,12 @@
 +                background: Rectangle {
 +                    radius: height / 2
 +                    color: searchField.activeFocus
-+                        ? (searchField.darkMode ? Qt.rgba(1, 1, 1, 0.115) : Qt.rgba(1, 1, 1, 0.96))
-+                        : (searchField.darkMode ? Qt.rgba(1, 1, 1, 0.075) : Qt.rgba(1, 1, 1, 0.76))
++                        ? (searchField.darkMode ? Qt.rgba(1, 1, 1, 0.115) : Qt.rgba(1, 1, 1, 1.0))
++                        : (searchField.darkMode ? Qt.rgba(1, 1, 1, 0.075) : Qt.rgba(0.965, 0.972, 0.98, 0.98))
 +                    border.width: searchField.activeFocus ? 1.6 : 1
 +                    border.color: searchField.activeFocus
 +                        ? Theme.currentTheme.colors.primaryColor
-+                        : (searchField.darkMode ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(1, 1, 1, 0.92))
++                        : (searchField.darkMode ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(0.18, 0.24, 0.28, 0.16))
 +                    Behavior on color { ColorAnimation { duration: 170 } }
 +                    Behavior on border.color { ColorAnimation { duration: 170 } }
 +                    Behavior on border.width { NumberAnimation { duration: 170 } }
