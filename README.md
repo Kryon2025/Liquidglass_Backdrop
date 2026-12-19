@@ -1,6 +1,6 @@
 # Liquid Glass Backdrop · 液态玻璃官网风
 
-**Class Widgets 2 的液态玻璃主题全家桶（v0.1.0 · Beta）** · 插件 id：`com.kryon.liquidglass_backdrop` · 插件 API `~=0.7.0`
+**Class Widgets 2 的液态玻璃主题全家桶（v0.1.0 · Beta）** · 插件 id：`com.kryon.liquidglass_backdrop` · 插件 API `>=0.7.0,<1.0`
 
 一个 Class Widgets 2 插件，包含**类液态玻璃主题**、官网风窗口补丁和**全新的全局搜索**。
 
