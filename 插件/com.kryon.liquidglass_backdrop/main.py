@@ -792,6 +792,27 @@ class Integrator:
     def _state_path(self) -> Path:
         return self.data_dir / "configs" / "plugins" / PLUGIN_ID / "state.json"
 
+    def _read_state(self) -> dict:
+        try:
+            raw = json.loads(self._state_path().read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                return raw
+        except Exception:
+            pass
+        return {}
+
+    def is_patch_auto_suppressed(self) -> bool:
+        """用户主动点过「恢复官方设置页」后，重启时不再自动注入补丁。"""
+        return bool(self._read_state().get("patch_auto_suppressed") is True)
+
+    def set_patch_auto_suppressed(self, suppressed: bool):
+        try:
+            state = self._read_state()
+            state["patch_auto_suppressed"] = bool(suppressed)
+            self._write_state(state)
+        except Exception:
+            pass
+
     def auto_activate_once(self) -> bool:
         """插件导入后第一次运行时，把当前主题自动切到液态玻璃（只执行一次）。
 
@@ -1285,6 +1306,9 @@ class Plugin(CW2Plugin):
         if self.integrator is None:
             return False
         ok = self.integrator.apply_patch()
+        if ok:
+            # 用户手动重新应用：重新允许后续自动注入
+            self.integrator.set_patch_auto_suppressed(False)
         self.integrationChanged.emit()
         return ok
 
@@ -1293,6 +1317,9 @@ class Plugin(CW2Plugin):
         if self.integrator is None:
             return False
         ok = self.integrator.restore_patch()
+        if ok:
+            # 持久记住用户的选择：重启/再次加载后不再自动打补丁，保持官方原版
+            self.integrator.set_patch_auto_suppressed(True)
         self.integrationChanged.emit()
         return ok
 
@@ -1346,7 +1373,9 @@ class Plugin(CW2Plugin):
         # CW2 先加载插件、后创建窗口，所以安装后重启首次加载即可看到新的官网风界面，无需再点应用/再重启。
         try:
             pst = self.integrator.patch_status()
-            if pst.get("status") != "applied" and pst.get("can_apply"):
+            # 用户主动恢复官方设置页后持久跳过自动注入（否则重启又被自动打上补丁）
+            auto_ok = not self.integrator.is_patch_auto_suppressed()
+            if auto_ok and pst.get("status") != "applied" and pst.get("can_apply"):
                 if self.integrator.apply_patch():
                     # 此刻窗口尚未创建，补丁会在本次启动立即生效，不应显示“等待重启”。
                     self.integrator._applied_this_session = False
