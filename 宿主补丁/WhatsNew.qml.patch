@@ -1,12 +1,42 @@
 --- a/WhatsNew.qml
 +++ b/WhatsNew.qml
-@@ -1,3 +1,5 @@
+@@ -1,9 +1,12 @@
 +// Liquid Glass · website-style liquid glass backdrop for What's New
 +// @liquidglass-host-patch 0.1.0
  import QtQuick
  import QtQuick.Controls
  import QtQuick.Layouts
-@@ -98,6 +100,18 @@
+ import RinUI
+ import ClassWidgets.Components
+ import ClassWidgets.Data
++import Qt.labs.settings as QtSettings
+ 
+ ApplicationWindow {
+     id: whatsNewWindow
+@@ -15,6 +18,10 @@
+     property int currentPage: 0
+     property int pendingPage: -1
+     property bool isAnimating: false
++    readonly property bool lgDark: Theme.currentTheme ? Theme.currentTheme.isDark : false
++    readonly property string lgSpecialMode: liquidGlassNewMode.specialMode
++    readonly property bool glassDarkMode: lgDark && lgSpecialMode === "glass_dark"
++    readonly property bool glassLightMode: !lgDark && lgSpecialMode === "glass_light"
+ 
+     // 拦截关闭事件
+     onClosing: function(event) {
+@@ -27,6 +34,11 @@
+     }
+ 
+     Item {
++        QtSettings.Settings {
++            id: liquidGlassNewMode
++            category: "LiquidGlassUi"
++            property string specialMode: "default"
++        }
+         Timer {
+             id: pageSwitchTimer
+             interval: 150
+@@ -98,6 +110,18 @@
  
      function previousPage() {
          switchToPage(currentPage - 1)
@@ -18,9 +48,9 @@
 +        z: -100
 +        radius: Theme.currentTheme.appearance.windowRadius
 +        gradient: Gradient {
-+            GradientStop { position: 0.0; color: Theme.currentTheme.isDark ? "#202020" : "#FFFFFF" }
-+            GradientStop { position: 0.45; color: Theme.currentTheme.isDark ? "#202020" : "#FFFFFF" }
-+            GradientStop { position: 1.0; color: Theme.currentTheme.isDark ? "#202020" : "#FFFFFF" }
++            GradientStop { position: 0.0; color: whatsNewWindow.glassDarkMode ? "#0A1A26" : (whatsNewWindow.glassLightMode ? "#F9FDFF" : (whatsNewWindow.lgDark ? "#202020" : "#FFFFFF")) }
++            GradientStop { position: 0.45; color: whatsNewWindow.glassDarkMode ? "#0C2433" : (whatsNewWindow.glassLightMode ? "#E7F6FD" : (whatsNewWindow.lgDark ? "#202020" : "#FFFFFF")) }
++            GradientStop { position: 1.0; color: whatsNewWindow.glassDarkMode ? "#07141E" : (whatsNewWindow.glassLightMode ? "#DDF1FB" : (whatsNewWindow.lgDark ? "#202020" : "#FFFFFF")) }
 +        }
      }
  

@@ -331,6 +331,8 @@ HOST_FILES = (
     ("个性化页", "Personalization.qml", Path("src") / "qml" / "ClassWidgets" / "pages" / "settings" / "Personalization.qml"),
     ("课程表编辑器", "Editor.qml", Path("src") / "qml" / "ClassWidgets" / "Windows" / "Editor.qml"),
     ("更新日志", "WhatsNew.qml", Path("src") / "qml" / "ClassWidgets" / "Windows" / "WhatsNew.qml"),
+    ("首页颜色模式", "Home.qml", Path("src") / "qml" / "ClassWidgets" / "pages" / "settings" / "Home.qml"),
+    ("通用颜色模式", "GeneralIndex.qml", Path("src") / "qml" / "ClassWidgets" / "pages" / "settings" / "General" / "Index.qml"),
 )
 _PATCH_VERSION_RE = re.compile(rb"@liquidglass-(?:host|settings)-patch\s+(\S+)")
 
@@ -417,6 +419,10 @@ class Integrator:
                     and b'PathManager.qml("pages/editor/' in s)
         if filename == "WhatsNew.qml":
             return b"ApplicationWindow" in s and b"WhatsNewData" in s and b"WindowManager.closeWhatsNew" in s
+        if filename == "Home.qml":
+            return b"FluentPage" in s and b"contentHeader" in s and b"CWThemeManager" in s and b"Color mode" in s
+        if filename == "GeneralIndex.qml":
+            return b"FluentPage" in s and b"SettingCard" in s and b'App Theme' in s and b"Theme.setTheme" in s
         return (b"FluentWindow" in s and b"navigationItems:" in s
                 and (b'PathManager.qml("pages/settings/' in s
                      or b'PathManager.qml("pages/plaza/' in s))

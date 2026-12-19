@@ -1,22 +1,28 @@
 --- a/Editor.qml
 +++ b/Editor.qml
-@@ -1,11 +1,14 @@
+@@ -1,22 +1,33 @@
  import QtQuick
  import QtQuick.Controls
  import QtQuick.Layouts
 +import Qt5Compat.GraphicalEffects
  import RinUI
  import ClassWidgets.Components
- 
- 
+-
+-
 -FluentWindow {
++import Qt.labs.settings as QtSettings
++
++
 +// Liquid Glass · website-style Schedule Editor shell
 +// @liquidglass-host-patch 0.1.0
 +FluentWindowBase {
      id: settingsWindow
++    readonly property string liquidGlassSpecialMode: liquidGlassUiMode.specialMode
++    readonly property bool glassLightMode: !darkMode && liquidGlassSpecialMode === "glass_light"
++    readonly property bool glassDarkMode: darkMode && liquidGlassSpecialMode === "glass_dark"
      icon: PathManager.assets("images/icons/cw2_editor.png")
      title: qsTr("Schedule Editor") + " - " + AppCentral.scheduleEditor.filename + (AppCentral.scheduleEditor.dirty ? " *" : "")
-@@ -13,10 +16,14 @@
+     width: Math.max(Screen.width * 0.6, 800)
      height: Math.max(Screen.height * 0.7, 700)
      minimumWidth: 600
      minimumHeight: 640
@@ -31,7 +37,7 @@
      property bool notHint: false
      property bool hintVisible: false
  
-@@ -26,46 +33,6 @@
+@@ -26,46 +37,6 @@
              saveTipDialog.open()
          } else {
              WindowManager.closeEditor()
@@ -78,7 +84,7 @@
          }
      }
  
-@@ -126,42 +93,150 @@
+@@ -126,42 +97,170 @@
          }
      }
  
@@ -118,13 +124,13 @@
 -        },
 +    readonly property bool darkMode: Theme.currentTheme ? Theme.currentTheme.isDark : false
 +    readonly property color accentInk: darkMode ? "#8AD8FF" : "#0B87B3"
-+    readonly property color ink: darkMode ? "#FFFFFF" : "#133246"
-+    readonly property color inkSoft: darkMode ? Qt.rgba(1, 1, 1, 0.6047) : Qt.rgba(0.12, 0.28, 0.38, 0.62)
-+    readonly property color glassFill: darkMode ? Qt.rgba(1, 1, 1, 0.0605) : Qt.rgba(1, 1, 1, 0.86)
-+    readonly property color glassBorder: darkMode ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(0.18, 0.24, 0.28, 0.14)
-+    readonly property color hoverFill: darkMode ? Qt.rgba(1, 1, 1, 0.0837) : Qt.rgba(0.96, 0.97, 0.98, 0.96)
-+    readonly property color activeFill: darkMode ? Qt.rgba(1, 1, 1, 0.09) : Qt.rgba(1, 1, 1, 0.98)
-+    readonly property color activeBorder: darkMode ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(0.25, 0.66, 0.80, 0.42)
++    readonly property color ink: darkMode ? (glassDarkMode ? "#F1F8FC" : "#FFFFFF") : "#133246"
++    readonly property color inkSoft: darkMode ? (glassDarkMode ? Qt.rgba(0.82, 0.90, 0.96, 0.72) : Qt.rgba(1, 1, 1, 0.6047)) : Qt.rgba(0.12, 0.28, 0.38, 0.62)
++    readonly property color glassFill: darkMode ? (glassDarkMode ? Qt.rgba(1, 1, 1, 0.085) : Qt.rgba(1, 1, 1, 0.0605)) : (glassLightMode ? Qt.rgba(1, 1, 1, 0.60) : Qt.rgba(1, 1, 1, 0.86))
++    readonly property color glassBorder: darkMode ? (glassDarkMode ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.10)) : (glassLightMode ? Qt.rgba(1, 1, 1, 0.92) : Qt.rgba(0.18, 0.24, 0.28, 0.14))
++    readonly property color hoverFill: darkMode ? (glassDarkMode ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.0837)) : (glassLightMode ? Qt.rgba(1, 1, 1, 0.60) : Qt.rgba(0.96, 0.97, 0.98, 0.96))
++    readonly property color activeFill: darkMode ? (glassDarkMode ? Qt.rgba(0.42, 0.78, 0.98, 0.24) : Qt.rgba(1, 1, 1, 0.09)) : (glassLightMode ? Qt.rgba(1, 1, 1, 0.96) : Qt.rgba(1, 1, 1, 0.98))
++    readonly property color activeBorder: darkMode ? (glassDarkMode ? Qt.rgba(0.55, 0.85, 1.0, 0.42) : Qt.rgba(1, 1, 1, 0.14)) : (glassLightMode ? Qt.rgba(0.66, 0.86, 0.95, 0.85) : Qt.rgba(0.25, 0.66, 0.80, 0.42))
 +
 +    property var tabs: [
 +        { key: "home", title: qsTr("Home"), source: PathManager.qml("pages/editor/Home.qml") },
@@ -180,15 +186,19 @@
 +            anchors.fill: parent
 +            radius: Theme.currentTheme.appearance.windowRadius
 +            gradient: Gradient {
-+                GradientStop { position: 0.0; color: settingsWindow.darkMode ? "#202020" : "#FFFFFF" }
-+                GradientStop { position: 0.45; color: settingsWindow.darkMode ? "#202020" : "#FFFFFF" }
-+                GradientStop { position: 1.0; color: settingsWindow.darkMode ? "#202020" : "#FFFFFF" }
++                GradientStop { position: 0.0; color: settingsWindow.glassDarkMode ? "#0A1A26" : (settingsWindow.glassLightMode ? "#F9FDFF" : (settingsWindow.darkMode ? "#202020" : "#FFFFFF")) }
++                GradientStop { position: 0.45; color: settingsWindow.glassDarkMode ? "#0C2433" : (settingsWindow.glassLightMode ? "#E7F6FD" : (settingsWindow.darkMode ? "#202020" : "#FFFFFF")) }
++                GradientStop { position: 1.0; color: settingsWindow.glassDarkMode ? "#07141E" : (settingsWindow.glassLightMode ? "#DDF1FB" : (settingsWindow.darkMode ? "#202020" : "#FFFFFF")) }
 +            }
 +        }
 +        Canvas {
 +            id: editorSky
 +            anchors.fill: parent
 +            property bool dark: settingsWindow.darkMode
++            property bool glassDark: settingsWindow.glassDarkMode
++            property bool glassLight: settingsWindow.glassLightMode
++            onGlassDarkChanged: requestPaint()
++            onGlassLightChanged: requestPaint()
 +            onDarkChanged: requestPaint()
 +            onWidthChanged: requestPaint()
 +            onHeightChanged: requestPaint()
@@ -206,8 +216,18 @@
 +                    ctx.fillStyle = g
 +                    ctx.fillRect(x - r, y - r, r * 2, r * 2)
 +                }
-+                if (!dark) {
-+                    // 浅色：纯白背景，不绘制青色光斑
++                if (glassDark) {
++                    glow(w * 0.16, h * 0.10, w * 0.52, "46,166,214", 0.42)
++                    glow(w * 0.86, h * 0.04, w * 0.42, "40,116,190", 0.38)
++                    glow(w * 0.60, h * 0.80, w * 0.55, "18,104,138", 0.34)
++                    glow(w * 0.04, h * 0.90, w * 0.40, "12,70,110", 0.50)
++                    glow(w * 0.52, h * 0.30, w * 0.28, "140,220,250", 0.10)
++                } else if (glassLight) {
++                    glow(w * 0.17, h * 0.12, w * 0.55, "138,222,248", 0.80)
++                    glow(w * 0.88, h * 0.02, w * 0.42, "122,208,242", 0.70)
++                    glow(w * 0.66, h * 0.84, w * 0.50, "176,220,250", 0.55)
++                    glow(w * 0.05, h * 0.86, w * 0.38, "255,255,255", 0.95)
++                    glow(w * 0.52, h * 0.26, w * 0.30, "255,255,255", 0.55)
 +                }
 +            }
 +            Component.onCompleted: requestPaint()
@@ -217,6 +237,12 @@
 +    Item {
 +        id: stage
 +        anchors.fill: parent
++        // Liquid Glass 特别颜色模式（流光浅色 / 深海暗色）；持久设置在非视觉对象中
++        QtSettings.Settings {
++            id: liquidGlassUiMode
++            category: "LiquidGlassUi"
++            property string specialMode: "default"
++        }
 +
 +    Dialog {
 +        id: saveTipDialog
@@ -264,7 +290,7 @@
      Component {
          id: saveHint
          InfoBar {
-@@ -200,4 +275,198 @@
+@@ -200,4 +299,198 @@
      Watermark {
          anchors.centerIn: parent
      }
@@ -286,7 +312,7 @@
 +                width: navShell.width
 +                height: navShell.height
 +                radius: height / 2
-+                color: settingsWindow.darkMode ? "#44000000" : "#22000000"
++                color: settingsWindow.glassDarkMode ? "#44000000" : (settingsWindow.glassLightMode ? "#222A86A8" : (settingsWindow.darkMode ? "#44000000" : "#22000000"))
 +            }
 +            Rectangle {
 +                id: navShell
@@ -387,7 +413,7 @@
 +            anchors.topMargin: 16
 +            anchors.bottomMargin: -4
 +            radius: contentCard.radius
-+            color: settingsWindow.darkMode ? "#66000000" : "#22000000"
++            color: settingsWindow.glassDarkMode ? "#66000000" : (settingsWindow.glassLightMode ? "#33126B92" : (settingsWindow.darkMode ? "#66000000" : "#22000000"))
 +            opacity: 0.55
 +            layer.enabled: true
 +            layer.effect: FastBlur { radius: 26; transparentBorder: true }
@@ -401,9 +427,9 @@
 +            width: stage.width - 56
 +            height: stage.height - y - 24
 +            radius: 28
-+            color: settingsWindow.darkMode ? Qt.rgba(1, 1, 1, 0.0512) : Qt.rgba(1, 1, 1, 0.78)
++            color: settingsWindow.glassDarkMode ? Qt.rgba(1, 1, 1, 0.052) : (settingsWindow.glassLightMode ? Qt.rgba(1, 1, 1, 0.46) : (settingsWindow.darkMode ? Qt.rgba(1, 1, 1, 0.0512) : Qt.rgba(1, 1, 1, 0.78)))
 +            border.width: 1
-+            border.color: settingsWindow.darkMode ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0.18, 0.24, 0.28, 0.12)
++            border.color: settingsWindow.glassDarkMode ? Qt.rgba(1, 1, 1, 0.12) : (settingsWindow.glassLightMode ? Qt.rgba(1, 1, 1, 0.90) : (settingsWindow.darkMode ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0.18, 0.24, 0.28, 0.12)))
 +            clip: true
 +            z: 2
 +

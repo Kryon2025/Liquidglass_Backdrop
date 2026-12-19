@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import RinUI
 import ClassWidgets.Components
+import Qt.labs.settings as QtSettings
 
 // Liquid Glass · search bar moved into the Search page (no longer in Plaza title bar).
 // @liquidglass-host-patch 0.1.0
@@ -265,6 +266,11 @@ FluentPage {
     // 液态玻璃：搜索页自己的长条搜索框固定在页头，滚动搜索结果时常驻可见。
     header: Item {
         height: 152
+        QtSettings.Settings {
+            id: liquidGlassSearchMode
+            category: "LiquidGlassUi"
+            property string specialMode: "default"
+        }
         ColumnLayout {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: parent.verticalCenter
@@ -282,6 +288,7 @@ FluentPage {
             AutoSuggestBox {
                 id: searchField
                 readonly property bool darkMode: Theme.currentTheme ? Theme.currentTheme.isDark : false
+                readonly property bool glassLightMode: !darkMode && liquidGlassSearchMode.specialMode === "glass_light"
                 Layout.fillWidth: true
                 Layout.preferredHeight: 56
                 implicitHeight: 56
@@ -309,11 +316,11 @@ FluentPage {
                     radius: height / 2
                     color: searchField.activeFocus
                         ? (searchField.darkMode ? Qt.rgba(1, 1, 1, 0.115) : Qt.rgba(1, 1, 1, 1.0))
-                        : (searchField.darkMode ? Qt.rgba(1, 1, 1, 0.075) : Qt.rgba(0.965, 0.972, 0.98, 0.98))
+                        : (searchField.darkMode ? Qt.rgba(1, 1, 1, 0.075) : (searchField.glassLightMode ? Qt.rgba(1, 1, 1, 0.76) : Qt.rgba(0.965, 0.972, 0.98, 0.98)))
                     border.width: searchField.activeFocus ? 1.6 : 1
                     border.color: searchField.activeFocus
                         ? Theme.currentTheme.colors.primaryColor
-                        : (searchField.darkMode ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(0.18, 0.24, 0.28, 0.16))
+                        : (searchField.darkMode ? Qt.rgba(1, 1, 1, 0.13) : (searchField.glassLightMode ? Qt.rgba(1, 1, 1, 0.92) : Qt.rgba(0.18, 0.24, 0.28, 0.16)))
                     Behavior on color { ColorAnimation { duration: 170 } }
                     Behavior on border.color { ColorAnimation { duration: 170 } }
                     Behavior on border.width { NumberAnimation { duration: 170 } }

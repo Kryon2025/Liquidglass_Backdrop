@@ -1,0 +1,26 @@
+--- a/Personalization.qml
++++ b/Personalization.qml
+@@ -5,7 +5,8 @@
+ import Qt5Compat.GraphicalEffects
+ import ClassWidgets.Components
+ 
+-
++// Liquid Glass · theme card Beta badge support (modelData.beta === true)
++// @liquidglass-host-patch 0.1.0
+ FluentPage {
+     id: root
+     title: qsTr("Personalization")
+@@ -140,6 +141,13 @@
+                                     solid: false
+                                 }
+                                 InfoBadge {
++                                    // Beta 标记：外部主题在 cwtheme.json 中写 "beta": true
++                                    severity: Severity.Warning
++                                    text: qsTr("Beta")
++                                    visible: modelData.beta === true
++                                    solid: false
++                                }
++                                InfoBadge {
+                                     // 不兼容标记
+                                     severity: Severity.Error
+                                     text: qsTr("Incompatible")

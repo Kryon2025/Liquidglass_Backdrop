@@ -6,6 +6,7 @@ import QtQuick.Layouts
 import RinUI
 import ClassWidgets.Components
 import ClassWidgets.Data
+import Qt.labs.settings as QtSettings
 
 ApplicationWindow {
     id: whatsNewWindow
@@ -17,6 +18,10 @@ ApplicationWindow {
     property int currentPage: 0
     property int pendingPage: -1
     property bool isAnimating: false
+    readonly property bool lgDark: Theme.currentTheme ? Theme.currentTheme.isDark : false
+    readonly property string lgSpecialMode: liquidGlassNewMode.specialMode
+    readonly property bool glassDarkMode: lgDark && lgSpecialMode === "glass_dark"
+    readonly property bool glassLightMode: !lgDark && lgSpecialMode === "glass_light"
 
     // 拦截关闭事件
     onClosing: function(event) {
@@ -29,6 +34,11 @@ ApplicationWindow {
     }
 
     Item {
+        QtSettings.Settings {
+            id: liquidGlassNewMode
+            category: "LiquidGlassUi"
+            property string specialMode: "default"
+        }
         Timer {
             id: pageSwitchTimer
             interval: 150
@@ -108,9 +118,9 @@ ApplicationWindow {
         z: -100
         radius: Theme.currentTheme.appearance.windowRadius
         gradient: Gradient {
-            GradientStop { position: 0.0; color: Theme.currentTheme.isDark ? "#202020" : "#FFFFFF" }
-            GradientStop { position: 0.45; color: Theme.currentTheme.isDark ? "#202020" : "#FFFFFF" }
-            GradientStop { position: 1.0; color: Theme.currentTheme.isDark ? "#202020" : "#FFFFFF" }
+            GradientStop { position: 0.0; color: whatsNewWindow.glassDarkMode ? "#0A1A26" : (whatsNewWindow.glassLightMode ? "#F9FDFF" : (whatsNewWindow.lgDark ? "#202020" : "#FFFFFF")) }
+            GradientStop { position: 0.45; color: whatsNewWindow.glassDarkMode ? "#0C2433" : (whatsNewWindow.glassLightMode ? "#E7F6FD" : (whatsNewWindow.lgDark ? "#202020" : "#FFFFFF")) }
+            GradientStop { position: 1.0; color: whatsNewWindow.glassDarkMode ? "#07141E" : (whatsNewWindow.glassLightMode ? "#DDF1FB" : (whatsNewWindow.lgDark ? "#202020" : "#FFFFFF")) }
         }
     }
 
