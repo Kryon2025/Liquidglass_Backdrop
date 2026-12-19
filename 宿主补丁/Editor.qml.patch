@@ -1,6 +1,6 @@
 --- a/Editor.qml
 +++ b/Editor.qml
-@@ -1,22 +1,33 @@
+@@ -1,24 +1,40 @@
  import QtQuick
  import QtQuick.Controls
  import QtQuick.Layouts
@@ -36,8 +36,15 @@
 +    property bool navReady: false
      property bool notHint: false
      property bool hintVisible: false
++    // 顶部导航：按住约 200ms 拖动高亮块（与设置窗口 / 插件广场一致）
++    property bool navDragActive: false
++    property int navDragIndex: 0
++    property bool navDragSuppressClick: false
++    property real navPressX: 0
  
-@@ -26,46 +37,6 @@
+     onClosing: function(event) {
+         event.accepted = false
+@@ -26,46 +42,6 @@
              saveTipDialog.open()
          } else {
              WindowManager.closeEditor()
@@ -84,7 +91,7 @@
          }
      }
  
-@@ -126,42 +97,170 @@
+@@ -126,42 +102,219 @@
          }
      }
  
@@ -176,6 +183,55 @@
 +        navHighlight.width = it.width + 10
 +        if (!settingsWindow.navReady)
 +            Qt.callLater(function() { settingsWindow.navReady = true })
++    }
++    // ---- 顶部导航高亮拖拽：按住 200ms 放大并随指针移动，松手弹性吸附到最近项 ----
++    function navEntryCenterX(entryIndex) {
++        var it = tabsRepeater.itemAt(entryIndex)
++        if (it) return it.mapToItem(navShell, it.width / 2, it.height / 2).x
++        return 0
++    }
++    function nearestNavEntryX(pointerX) {
++        var best = 0
++        var bestDistance = 1e9
++        for (var i = 0; i < settingsWindow.tabs.length; i++) {
++            var distance = Math.abs(settingsWindow.navEntryCenterX(i) - pointerX)
++            if (distance < bestDistance) { bestDistance = distance; best = i }
++        }
++        return best
++    }
++    function beginNavDrag(pointerX) {
++        settingsWindow.navDragActive = true
++        settingsWindow.navDragSuppressClick = false
++        settingsWindow.updateNavDrag(pointerX)
++    }
++    function updateNavDrag(pointerX) {
++        if (!settingsWindow.navDragActive) return
++        var first = settingsWindow.navEntryCenterX(0)
++        var last = settingsWindow.navEntryCenterX(settingsWindow.tabs.length - 1)
++        var clamped = Math.max(first, Math.min(last, pointerX))
++        var idx = settingsWindow.nearestNavEntryX(clamped)
++        var it = tabsRepeater.itemAt(idx)
++        settingsWindow.navDragIndex = idx
++        navHighlight.visible = true
++        navHighlight.height = 52
++        navHighlight.width = (it ? it.width : 80) + 10
++        navHighlight.x = clamped - navHighlight.width / 2
++    }
++    function endNavDrag() {
++        if (!settingsWindow.navDragActive) return
++        var target = settingsWindow.navDragIndex
++        settingsWindow.navDragActive = false
++        settingsWindow.navDragSuppressClick = true
++        navSuppressTimer.restart()
++        navHighlight.height = 52
++        settingsWindow.selectTab(target)
++        settingsWindow.syncHighlight()
++    }
++    function cancelNavDrag() {
++        settingsWindow.navDragActive = false
++        settingsWindow.navDragSuppressClick = true
++        navSuppressTimer.restart()
++        settingsWindow.syncHighlight()
 +    }
 +    onActiveTabIndexChanged: Qt.callLater(settingsWindow.syncHighlight)
 +    onWidthChanged: Qt.callLater(settingsWindow.syncHighlight)
@@ -290,12 +346,13 @@
      Component {
          id: saveHint
          InfoBar {
-@@ -200,4 +299,198 @@
+@@ -200,4 +353,242 @@
      Watermark {
          anchors.centerIn: parent
      }
 +
 +        NumberAnimation { id: pageFade; target: null; property: "opacity"; from: 0; to: 1; duration: 200; easing.type: Easing.OutCubic }
++        Timer { id: navSuppressTimer; interval: 350; repeat: false; onTriggered: settingsWindow.navDragSuppressClick = false }
 +
 +        Item {
 +            id: topBar
@@ -335,7 +392,16 @@
 +                    border.width: 1
 +                    border.color: settingsWindow.activeBorder
 +                    opacity: 0.98
-+                    Behavior on x { enabled: settingsWindow.navReady; NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
++                    scale: settingsWindow.navDragActive ? 1.12 : 1.0
++                    Behavior on scale {
++                        NumberAnimation {
++                            duration: settingsWindow.navDragActive ? 200 : 460
++                            easing.type: settingsWindow.navDragActive ? Easing.OutCubic : Easing.OutElastic
++                            easing.amplitude: 0.9
++                            easing.period: 0.5
++                        }
++                    }
++                    Behavior on x { enabled: settingsWindow.navReady && !settingsWindow.navDragActive; NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
 +                    Behavior on width { enabled: settingsWindow.navReady; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
 +                }
 +
@@ -351,10 +417,11 @@
 +                        delegate: Rectangle {
 +                            id: tabItem
 +                            property bool isActive: settingsWindow.pageKey === modelData.key
++                            property bool dragPassed: settingsWindow.navDragActive && settingsWindow.navDragIndex === index
 +                            width: tabLabel.implicitWidth + 40
 +                            height: navRow.height
 +                            color: "transparent"
-+                            scale: tabMouse.pressed ? 0.92 : 1.0
++                            scale: tabMouse.pressed && !settingsWindow.navDragActive ? 0.92 : 1.0
 +                            Behavior on scale {
 +                                NumberAnimation {
 +                                    duration: tabMouse.pressed ? 90 : 440
@@ -366,26 +433,59 @@
 +                            Rectangle {
 +                                anchors.fill: parent
 +                                radius: height / 2
-+                                color: tabHover.hovered && !tabItem.isActive ? settingsWindow.hoverFill : "transparent"
++                                color: tabHover.hovered && !tabItem.isActive && !settingsWindow.navDragActive ? settingsWindow.hoverFill : "transparent"
 +                                Behavior on color { ColorAnimation { duration: 140 } }
 +                            }
 +                            Text {
 +                                id: tabLabel
 +                                anchors.centerIn: parent
 +                                text: modelData.title
-+                                color: tabItem.isActive ? settingsWindow.accentInk : settingsWindow.ink
++                                color: (tabItem.isActive || tabItem.dragPassed) ? settingsWindow.accentInk : settingsWindow.ink
 +                                font.pixelSize: 15
-+                                font.weight: tabItem.isActive ? Font.DemiBold : Font.Medium
++                                font.weight: (tabItem.isActive || tabItem.dragPassed) ? Font.DemiBold : Font.Medium
 +                                renderType: Text.NativeRendering
 +                                Behavior on color { ColorAnimation { duration: 180 } }
 +                            }
 +                            HoverHandler { id: tabHover }
++                            Timer {
++                                id: navLongPress
++                                interval: 200
++                                repeat: false
++                                onTriggered: settingsWindow.beginNavDrag(settingsWindow.navPressX)
++                            }
 +                            MouseArea {
 +                                id: tabMouse
 +                                anchors.fill: parent
 +                                hoverEnabled: true
 +                                cursorShape: Qt.PointingHandCursor
-+                                onClicked: settingsWindow.selectTab(index)
++                                preventStealing: true
++                                onPressed: (mouse) => {
++                                    var p = mapToItem(navShell, mouse.x, mouse.y)
++                                    settingsWindow.navPressX = p.x
++                                    navLongPress.restart()
++                                }
++                                onReleased: {
++                                    navLongPress.stop()
++                                    if (settingsWindow.navDragActive) settingsWindow.endNavDrag()
++                                }
++                                onCanceled: {
++                                    navLongPress.stop()
++                                    if (settingsWindow.navDragActive) settingsWindow.cancelNavDrag()
++                                }
++                                onPositionChanged: (mouse) => {
++                                    if (navLongPress.running || settingsWindow.navDragActive) {
++                                        var p = mapToItem(navShell, mouse.x, mouse.y)
++                                        settingsWindow.navPressX = p.x
++                                        if (settingsWindow.navDragActive) settingsWindow.updateNavDrag(p.x)
++                                    }
++                                }
++                                onClicked: {
++                                    if (settingsWindow.navDragSuppressClick) {
++                                        settingsWindow.navDragSuppressClick = false
++                                        return
++                                    }
++                                    settingsWindow.selectTab(index)
++                                }
 +                            }
 +                            Component.onCompleted: Qt.callLater(settingsWindow.syncHighlight)
 +                        }
