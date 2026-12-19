@@ -1,0 +1,577 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import RinUI
+import Qt5Compat.GraphicalEffects
+import ClassWidgets.Components
+
+
+// Liquid Glass · website-style Plugin Plaza window.
+// @liquidglass-host-patch 0.1.0
+FluentWindowBase {
+    id: root
+    icon: PathManager.assets("images/icons/cw2_plugin.png")
+    title: qsTr("Plugin Plaza")
+    width: Screen.width * 0.67
+    height: Screen.height * 0.69
+    minimumWidth: 980
+    titleEnabled: false
+    // FluentWindow 原来是 windowTitleBarHeight(48)；直接改用 Base 后默认 32 会把搜索框裁掉上半部分
+    titleBarHeight: Theme.currentTheme.appearance.windowTitleBarHeight
+
+    function formatBytes(bytes) {
+        var value = Number(bytes) || 0
+        if (value < 1024)
+            return qsTr("%1 B").arg(value)
+        if (value < 1024 * 1024)
+            return qsTr("%1 KB").arg((value / 1024).toFixed(1))
+        return qsTr("%1 MB").arg((value / 1024 / 1024).toFixed(1))
+    }
+
+    onClosing: function(event) {
+        event.accepted = false
+        WindowManager.closePlaza()
+    }
+
+    titleBarArea: RowLayout {
+        anchors.fill: parent
+        // spacing: 24
+
+
+        ProgressRing {
+            Layout.alignment: Qt.AlignRight
+            visible: PluginManager.plazaInstallActive
+            strokeWidth: 3
+            size: 20
+            value: PluginManager.installProgress / 100
+            backgroundColor: indeterminate ? "transparent" : Colors.proxy.controlAltTertiaryColor
+            indeterminate: PluginManager.installStatus === "Installing"
+
+            ToolTip {
+                visible: parent.hovered
+                text: PluginManager.installTotalBytes > 0
+                        ? qsTr("Downloaded: %1 / %2")
+                          .arg(root.formatBytes(PluginManager.installDownloadedBytes))
+                          .arg(root.formatBytes(PluginManager.installTotalBytes))
+                        : qsTr("Downloading")
+            }
+        }
+
+        RestartButton {
+            Layout.alignment: Qt.AlignRight
+        }
+    }
+
+    Component.onCompleted: {
+        PlazaBridge.refreshAll()
+        pageLoader.setSource(root.tabs[0].source, {})
+        Qt.callLater(root.syncHighlight)
+    }
+
+    // ================= Liquid Glass shell =================
+    readonly property bool darkMode: Theme.currentTheme ? Theme.currentTheme.isDark : false
+    readonly property color accentInk: darkMode ? "#8AD8FF" : "#0B87B3"
+    readonly property color ink: darkMode ? "#FFFFFF" : "#133246"
+    readonly property color inkSoft: darkMode ? Qt.rgba(1, 1, 1, 0.6047) : Qt.rgba(0.12, 0.28, 0.38, 0.62)
+    readonly property color glassFill: darkMode ? Qt.rgba(1, 1, 1, 0.0605) : Qt.rgba(1, 1, 1, 0.60)
+    readonly property color glassBorder: darkMode ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.92)
+    readonly property color hoverFill: darkMode ? Qt.rgba(1, 1, 1, 0.0837) : Qt.rgba(1, 1, 1, 0.60)
+    readonly property color activeFill: darkMode ? Qt.rgba(1, 1, 1, 0.09) : Qt.rgba(1, 1, 1, 0.96)
+    readonly property color activeBorder: darkMode ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(0.66, 0.86, 0.95, 0.85)
+
+    property var tabs: [
+        { key: "home", title: qsTr("Home"), source: PathManager.qml("pages/plaza/Home.qml") },
+        { key: "plugins", title: qsTr("Plugins"), source: PathManager.qml("pages/plaza/Plugins.qml") },
+        { key: "search", title: qsTr("Search"), source: PathManager.qml("pages/plaza/Search.qml") },
+        { key: "downloads", title: qsTr("Downloads"), source: PathManager.qml("pages/plaza/Downloads.qml") }
+    ]
+    property string pageKey: "home"
+    property string pageSource: tabs[0].source
+    property var currentPageItem: null
+    property var history: []
+    // ---- 顶部导航的「按住拖动高亮块」状态（仿深清电脑端） ----
+    property bool navDragActive: false
+    // 首次打开时禁用初始高亮动画，避免从 x=0 滑入造成左右晃动
+    property bool navReady: false
+    property real navDragX: 0
+    property int navDragIndex: 0
+    property bool navDragSuppressClick: false
+    property real navPressX: 0
+    property int activeTabIndex: {
+        for (var i = 0; i < tabs.length; i++) {
+            if (tabs[i].key === pageKey) return i
+        }
+        return -1
+    }
+
+    property QtObject navigationView: QtObject {
+        property string currentPage: root.pageSource
+        property QtObject navigationBar: QtObject {
+            property QtObject stackView: QtObject {
+                property var currentItem: root.currentPageItem
+            }
+        }
+        function push(page, properties) { root.pushPage(page, properties || {}) }
+        function safePush(page, reload, fromNavigation, properties) { root.pushPage(page, properties || {}) }
+        function pop() { root.goBack() }
+    }
+
+    function tabIndexFor(s) {
+        for (var i = 0; i < tabs.length; i++) {
+            if (String(tabs[i].source) === s) return i
+        }
+        return -1
+    }
+
+    function pushPage(page, properties) {
+        var s = String(page)
+        var idx = tabIndexFor(s)
+        var h = history.slice()
+        if (idx >= 0) {
+            if (s !== root.pageSource && root.pageSource)
+                h.push(root.pageSource)
+            root.pageKey = tabs[idx].key
+        } else if (root.pageSource && root.pageSource !== s) {
+            h.push(root.pageSource)
+        }
+        if (h.length > 20) h = h.slice(h.length - 20)
+        root.history = h
+        pageLoader.setSource(s, properties || {})
+        root.pageSource = s
+        root.syncHighlight()
+    }
+
+    function selectTab(i, fromDrag) {
+        var t = tabs[i]
+        if (!t) return
+        root.pageKey = t.key
+        root.history = []
+        if (!(root.pageSource === t.source && pageLoader.item))
+            pageLoader.setSource(t.source, {})
+        root.pageSource = t.source
+        root.syncHighlight()
+    }
+
+    function goBack() {
+        if (history.length === 0) return
+        var h = history.slice()
+        var prev = h.pop()
+        root.history = h
+        pageLoader.setSource(prev, {})
+        root.pageSource = prev
+        var idx = tabIndexFor(prev)
+        if (idx >= 0) root.pageKey = tabs[idx].key
+        root.syncHighlight()
+    }
+
+    function syncHighlight() {
+        if (root.activeTabIndex < 0) {
+            navHighlight.visible = false
+            return
+        }
+        var it = tabsRepeater.itemAt(root.activeTabIndex)
+        if (!it) { Qt.callLater(root.syncHighlight); return }
+        navHighlight.visible = true
+        // 高亮块比菜单项大一圈（宽 +10 / 高 +6）
+        navHighlight.x = navRow.x + it.x - 5
+        navHighlight.width = it.width + 10
+        if (!root.navReady)
+            Qt.callLater(function() { root.navReady = true })
+    }
+
+    // ---- 导航高亮拖拽（横向）：按住 200ms 后高亮块放大随鼠标移动，松手吸附最近项 ----
+    function navEntryCenterX(entryIndex) {
+        var it = tabsRepeater.itemAt(entryIndex)
+        if (it) return it.mapToItem(navShell, it.width / 2, it.height / 2).x
+        return 0
+    }
+    function nearestNavEntryX(pointerX) {
+        var best = 0
+        var bestDistance = 1e9
+        for (var i = 0; i < root.tabs.length; i++) {
+            var distance = Math.abs(root.navEntryCenterX(i) - pointerX)
+            if (distance < bestDistance) { bestDistance = distance; best = i }
+        }
+        return best
+    }
+    function beginNavDrag(pointerX) {
+        root.navDragActive = true
+        root.navDragSuppressClick = false
+        root.updateNavDrag(pointerX)
+    }
+    function updateNavDrag(pointerX) {
+        if (!root.navDragActive) return
+        var first = root.navEntryCenterX(0)
+        var last = root.navEntryCenterX(root.tabs.length - 1)
+        var clamped = Math.max(first, Math.min(last, pointerX))
+        var idx = root.nearestNavEntryX(clamped)
+        var it = tabsRepeater.itemAt(idx)
+        root.navDragIndex = idx
+        root.navDragX = clamped
+        navHighlight.visible = true
+        navHighlight.height = 52
+        navHighlight.width = (it ? it.width : 80) + 10
+        navHighlight.x = clamped - navHighlight.width / 2
+    }
+    function endNavDrag() {
+        if (!root.navDragActive) return
+        var target = root.navDragIndex
+        root.navDragActive = false
+        root.navDragSuppressClick = true
+        navSuppressTimer.restart()
+        navHighlight.height = 52
+        root.selectTab(target, true)
+        root.syncHighlight()
+    }
+    function cancelNavDrag() {
+        root.navDragActive = false
+        root.navDragSuppressClick = true
+        navSuppressTimer.restart()
+        root.syncHighlight()
+    }
+    onActiveTabIndexChanged: Qt.callLater(root.syncHighlight)
+    onWidthChanged: Qt.callLater(root.syncHighlight)
+
+    background: Item {
+        anchors.fill: parent
+        Rectangle {
+            anchors.fill: parent
+            radius: Theme.currentTheme.appearance.windowRadius
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: root.darkMode ? "#202020" : "#F9FDFF" }
+                GradientStop { position: 0.45; color: root.darkMode ? "#202020" : "#E7F6FD" }
+                GradientStop { position: 1.0; color: root.darkMode ? "#202020" : "#DDF1FB" }
+            }
+        }
+        Canvas {
+            id: skyCanvas
+            anchors.fill: parent
+            property bool dark: root.darkMode
+            onDarkChanged: requestPaint()
+            onWidthChanged: requestPaint()
+            onHeightChanged: requestPaint()
+            renderTarget: Canvas.Image
+            renderStrategy: Canvas.Cooperative
+            onPaint: {
+                var ctx = getContext("2d")
+                var w = width, h = height
+                ctx.clearRect(0, 0, w, h)
+                function glow(x, y, r, rgb, a) {
+                    var g = ctx.createRadialGradient(x, y, 0, x, y, r)
+                    g.addColorStop(0, "rgba(" + rgb + "," + a + ")")
+                    g.addColorStop(0.55, "rgba(" + rgb + "," + (a * 0.45) + ")")
+                    g.addColorStop(1, "rgba(" + rgb + ",0)")
+                    ctx.fillStyle = g
+                    ctx.fillRect(x - r, y - r, r * 2, r * 2)
+                }
+                if (!dark) {
+                    glow(w * 0.17, h * 0.12, w * 0.55, "138,222,248", 0.80)
+                    glow(w * 0.88, h * 0.02, w * 0.42, "122,208,242", 0.70)
+                    glow(w * 0.66, h * 0.84, w * 0.50, "176,220,250", 0.55)
+                    glow(w * 0.05, h * 0.86, w * 0.38, "255,255,255", 0.95)
+                    glow(w * 0.52, h * 0.26, w * 0.30, "255,255,255", 0.55)
+                }
+            }
+            Component.onCompleted: requestPaint()
+        }
+    }
+
+    Item {
+        id: stage
+        anchors.fill: parent
+
+    Connections {
+        target: PlazaBridge
+        function onErrorOccurred(msg) {
+            floatLayer.createInfoBar({
+                title: qsTr("Error"),
+                text: msg,
+                severity: Severity.Error,
+                timeout: 5000
+            })
+        }
+    }
+
+    Connections {
+        target: PluginManager
+
+        function pluginName(pluginId) {
+            var plugins = PluginManager.plugins || []
+            for (var index = 0; index < plugins.length; ++index) {
+                if (plugins[index].id === pluginId)
+                    return plugins[index].name || pluginId
+            }
+            return pluginId
+        }
+
+        function onPlazaTransferSucceeded(pluginId, version, kind) {
+            var action = kind === "update" ? qsTr("Plugin updated") : qsTr("Plugin installed")
+            floatLayer.createInfoBar({
+                title: action,
+                text: qsTr("%1 v%2 is ready to use.").arg(pluginName(pluginId)).arg(version),
+                severity: Severity.Success,
+                timeout: 5000
+            })
+        }
+
+        function onPlazaTransferFailed(pluginId, message, kind) {
+            var title = kind === "update" ? qsTr("Plugin update failed") : qsTr("Plugin installation failed")
+            floatLayer.createInfoBar({
+                title: title,
+                text: message,
+                severity: Severity.Error,
+                timeout: -1
+            })
+        }
+
+        function onPlazaTransferCancelled(pluginId) {
+            floatLayer.createInfoBar({
+                title: qsTr("Download cancelled"),
+                text: qsTr("The download for %1 was cancelled.").arg(pluginName(pluginId)),
+                severity: Severity.Info,
+                timeout: 4000
+            })
+        }
+
+        function onShowPlazaDownloadsRequested() {
+            navigationView.push(PathManager.qml("pages/plaza/Downloads.qml"))
+        }
+    }
+
+
+
+        NumberAnimation { id: pageFade; target: null; property: "opacity"; from: 0; to: 1; duration: 200; easing.type: Easing.OutCubic }
+
+        Item {
+            id: topBar
+            x: 0
+            y: 0
+            width: parent.width
+            height: 88
+            z: 5
+
+            Rectangle {
+                id: navShadow
+                x: navShell.x
+                y: navShell.y + 7
+                width: navShell.width
+                height: navShell.height
+                radius: height / 2
+                color: root.darkMode ? "#44000000" : "#222A86A8"
+            }
+
+            Rectangle {
+                id: navShell
+                anchors.centerIn: parent
+                width: navRow.implicitWidth + 20
+                height: 54
+                radius: height / 2
+                color: root.glassFill
+                border.width: 1
+                border.color: root.glassBorder
+
+                Rectangle {
+                    id: navHighlight
+                    y: (navShell.height - height) / 2
+                    height: 52
+                    radius: 26
+                    visible: false
+                    color: root.activeFill
+                    border.width: 1
+                    border.color: root.activeBorder
+                    opacity: 0.98
+                    scale: root.navDragActive ? 1.12 : 1.0
+                    Behavior on scale {
+                        NumberAnimation {
+                            duration: root.navDragActive ? 200 : 460
+                            easing.type: root.navDragActive ? Easing.OutCubic : Easing.OutElastic
+                            easing.amplitude: 0.9
+                            easing.period: 0.5
+                        }
+                    }
+                    Behavior on x { enabled: root.navReady && !root.navDragActive; NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
+                    Behavior on width { enabled: root.navReady; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+                }
+
+                Row {
+                    id: navRow
+                    anchors.centerIn: parent
+                    // 高亮块比菜单项宽 +10（左右各 5），间距至少 10 才不会盖到相邻项
+                    spacing: 10
+                    height: 46
+
+                    Repeater {
+                        id: tabsRepeater
+                        model: root.tabs
+                        delegate: Rectangle {
+                            id: tabItem
+                            property bool isActive: root.pageKey === modelData.key
+                            property bool dragPassed: root.navDragActive && root.navDragIndex === index
+                            width: tabLabel.implicitWidth + 44
+                            height: navRow.height
+                            color: "transparent"
+                            scale: tabMouse.pressed && !root.navDragActive ? 0.92 : 1.0
+                            Behavior on scale {
+                                NumberAnimation {
+                                    duration: tabMouse.pressed ? 90 : 440
+                                    easing.type: tabMouse.pressed ? Easing.OutCubic : Easing.OutElastic
+                                    easing.amplitude: 0.9
+                                    easing.period: 0.5
+                                }
+                            }
+                            Rectangle {
+                                anchors.fill: parent
+                                anchors.topMargin: 5
+                                anchors.bottomMargin: 5
+                                radius: height / 2
+                                color: (tabHover.hovered || tabMouse.containsMouse) && !tabItem.isActive && !root.navDragActive ? root.hoverFill : "transparent"
+                                Behavior on color { ColorAnimation { duration: 140 } }
+                                HoverHandler { id: tabHover }
+                            }
+                            Text {
+                                id: tabLabel
+                                anchors.centerIn: parent
+                                text: modelData.title
+                                color: (tabItem.isActive || tabItem.dragPassed) ? root.accentInk : root.ink
+                                font.pixelSize: 15
+                                font.weight: (tabItem.isActive || tabItem.dragPassed) ? Font.DemiBold : Font.Medium
+                                renderType: Text.NativeRendering
+                                Behavior on color { ColorAnimation { duration: 180 } }
+                            }
+                            Timer {
+                                id: navLongPress
+                                interval: 200
+                                repeat: false
+                                onTriggered: root.beginNavDrag(root.navPressX)
+                            }
+                            MouseArea {
+                                id: tabMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                preventStealing: true
+                                onPressed: (mouse) => {
+                                    var p = mapToItem(navShell, mouse.x, mouse.y)
+                                    root.navPressX = p.x
+                                    navLongPress.restart()
+                                }
+                                onReleased: {
+                                    navLongPress.stop()
+                                    if (root.navDragActive) root.endNavDrag()
+                                }
+                                onCanceled: {
+                                    navLongPress.stop()
+                                    if (root.navDragActive) root.cancelNavDrag()
+                                }
+                                onPositionChanged: (mouse) => {
+                                    if (navLongPress.running || root.navDragActive) {
+                                        var p = mapToItem(navShell, mouse.x, mouse.y)
+                                        root.navPressX = p.x
+                                        if (root.navDragActive) root.updateNavDrag(p.x)
+                                    }
+                                }
+                                onClicked: {
+                                    if (root.navDragSuppressClick) {
+                                        root.navDragSuppressClick = false
+                                        return
+                                    }
+                                    root.selectTab(index)
+                                }
+                            }
+                            Component.onCompleted: Qt.callLater(root.syncHighlight)
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            id: contentShadow
+            anchors.fill: contentCard
+            anchors.topMargin: 16
+            anchors.bottomMargin: -4
+            radius: contentCard.radius
+            color: root.darkMode ? "#66000000" : "#33126B92"
+            opacity: 0.55
+            layer.enabled: true
+            layer.effect: FastBlur { radius: 26; transparentBorder: true }
+            z: 1
+        }
+
+        Rectangle {
+            id: contentCard
+            x: 28
+            y: topBar.height + 2
+            width: stage.width - 56
+            height: stage.height - y - 24
+            radius: 28
+            color: root.darkMode ? Qt.rgba(1, 1, 1, 0.0512) : Qt.rgba(1, 1, 1, 0.46)
+            border.width: 1
+            border.color: root.darkMode ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.90)
+            clip: true
+            z: 2
+
+            Rectangle {
+                visible: !root.darkMode
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                height: 120
+                radius: parent.radius
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Qt.rgba(1,1,1,0.60) }
+                    GradientStop { position: 1.0; color: Qt.rgba(1,1,1,0.0) }
+                }
+            }
+
+            Loader {
+                id: pageLoader
+                anchors.fill: parent
+                asynchronous: false
+                onLoaded: {
+                    if (item) {
+                        item.width = Qt.binding(function() { return pageLoader.width })
+                        item.height = Qt.binding(function() { return pageLoader.height })
+                        item.opacity = 0
+                        item.scale = 1.0
+                        pageFade.target = item
+                        pageFade.restart()
+                        fadeGuard.restart()
+                        closeGuard.restart()
+                        root.currentPageItem = item
+                    }
+                }
+                onItemChanged: root.currentPageItem = item
+            }
+        }
+
+        Timer {
+            id: navSuppressTimer
+            interval: 400
+            repeat: false
+            onTriggered: root.navDragSuppressClick = false
+        }
+        Timer {
+            id: fadeGuard
+            interval: 650
+            repeat: false
+            onTriggered: {
+                if (pageLoader.item) {
+                    pageLoader.item.opacity = 1
+                    pageLoader.item.scale = 1.0
+                }
+            }
+        }
+        Timer {
+            id: closeGuard
+            interval: 1400
+            repeat: false
+            onTriggered: {
+                if (pageLoader.item && root.currentPageItem !== pageLoader.item)
+                    root.currentPageItem = pageLoader.item
+            }
+        }
+        Shortcut { sequence: "Escape"; onActivated: root.goBack() }
+    }
+
+}

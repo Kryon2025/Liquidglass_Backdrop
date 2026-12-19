@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+# 插件源码目录里的中间产物；正式分发请使用仓库根目录的 .cwplugin（打包后同步复制）
+插件/com.kryon.liquidglass_backdrop/com.kryon.liquidglass_backdrop.cwplugin

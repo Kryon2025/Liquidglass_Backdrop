@@ -1,0 +1,229 @@
+--- a/Search.qml
++++ b/Search.qml
+@@ -3,6 +3,8 @@
+ import RinUI
+ import ClassWidgets.Components
+ 
++// Liquid Glass · search bar moved into the Search page (no longer in Plaza title bar).
++// @liquidglass-host-patch 0.1.0
+ FluentPage {
+     id: root
+     title: root.hasQuery ? "\u201C" + root.query + "\u201D" : qsTr("Search")
+@@ -40,6 +42,13 @@
+     readonly property bool hasQuery: query.trim().length > 0
+     readonly property bool hasMore: hasQuery && !loading && page < totalPages && errorMessage.length === 0
+ 
++    // Liquid Glass：搜索页内的 AutoSuggestBox 状态
++    property var searchSuggestions: []
++    property var chosenSuggestion: null
++    property int requestSerial: 0
++    property var activeSuggestionRequest: null
++    property bool updatingSuggestions: false
++
+     onQueryChanged: {
+         console.log("[Search] onQueryChanged fired, query:", query, "hasQuery:", hasQuery)
+         activeTag = ""
+@@ -199,6 +208,8 @@
+         if (item.type === "plugin" && item.pluginId) {
+             navigationView.push(PathManager.qml("pages/plaza/Plugin.qml"), { pluginId: item.pluginId })
+         } else if (item.value) {
++            if (searchField.text !== item.value)
++                searchField.text = item.value
+             query = item.value
+         }
+     }
+@@ -215,6 +226,8 @@
+ 
+     Component.onCompleted: {
+         findFlickable()
++        if (searchField.text !== root.query)
++            searchField.text = root.query
+         loadTags()
+         if (hasQuery)
+             search(1)
+@@ -236,6 +249,10 @@
+             activeRecommendationsRequest.abort()
+         if (activeTagsRequest)
+             activeTagsRequest.abort()
++        ++requestSerial
++        if (activeSuggestionRequest)
++            activeSuggestionRequest.abort()
++        activeSuggestionRequest = null
+     }
+ 
+     Connections {
+@@ -243,6 +260,174 @@
+         enabled: root.flickable !== null
+         function onContentYChanged() { root.checkLoadMore() }
+         function onContentHeightChanged() { root.checkLoadMore() }
++    }
++
++    // 液态玻璃：搜索页自己的长条搜索框固定在页头，滚动搜索结果时常驻可见。
++    header: Item {
++        height: 152
++        ColumnLayout {
++            anchors.horizontalCenter: parent.horizontalCenter
++            anchors.verticalCenter: parent.verticalCenter
++            width: Math.min(root.width - root.horizontalPadding * 2, root.wrapperWidth)
++            spacing: 8
++
++            Text {
++                Layout.fillWidth: true
++                text: root.title
++                typography: Typography.Title
++                horizontalAlignment: Text.AlignLeft
++            }
++
++            // 液态玻璃：与页标题「搜索」左对齐的大号圆润长条搜索框；点击/聚焦有弹性放大和描边反馈
++            AutoSuggestBox {
++                id: searchField
++                readonly property bool darkMode: Theme.currentTheme ? Theme.currentTheme.isDark : false
++                Layout.fillWidth: true
++                Layout.preferredHeight: 56
++                implicitHeight: 56
++                leftPadding: 52
++                rightPadding: 22
++                topPadding: 0
++                bottomPadding: 0
++                verticalAlignment: Text.AlignVCenter
++                placeholderText: qsTr("Search plugins...")
++                placeholderTextColor: darkMode ? Qt.rgba(1, 1, 1, 0.50) : Qt.rgba(0.12, 0.28, 0.38, 0.52)
++                color: darkMode ? "#FFFFFF" : "#133246"
++                selectionColor: Theme.currentTheme.colors.primaryColor
++                selectedTextColor: darkMode ? "#111111" : "#FFFFFF"
++                font.pixelSize: 16
++                selectByMouse: true
++                suggestions: root.searchSuggestions
++                textRole: "label"
++                scale: activeFocus ? 1.012 : (searchHover.hovered ? 1.006 : 1.0)
++                Behavior on scale {
++                    NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 1.35 }
++                }
++                HoverHandler { id: searchHover }
++
++                background: Rectangle {
++                    radius: height / 2
++                    color: searchField.activeFocus
++                        ? (searchField.darkMode ? Qt.rgba(1, 1, 1, 0.115) : Qt.rgba(1, 1, 1, 0.96))
++                        : (searchField.darkMode ? Qt.rgba(1, 1, 1, 0.075) : Qt.rgba(1, 1, 1, 0.76))
++                    border.width: searchField.activeFocus ? 1.6 : 1
++                    border.color: searchField.activeFocus
++                        ? Theme.currentTheme.colors.primaryColor
++                        : (searchField.darkMode ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(1, 1, 1, 0.92))
++                    Behavior on color { ColorAnimation { duration: 170 } }
++                    Behavior on border.color { ColorAnimation { duration: 170 } }
++                    Behavior on border.width { NumberAnimation { duration: 170 } }
++                }
++                Icon {
++                    anchors.left: parent.left
++                    anchors.leftMargin: 19
++                    anchors.verticalCenter: parent.verticalCenter
++                    name: "ic_fluent_search_20_regular"
++                    size: 20
++                    color: searchField.activeFocus ? Theme.currentTheme.colors.primaryColor : (searchField.darkMode ? Qt.rgba(1, 1, 1, 0.68) : Qt.rgba(0.12, 0.28, 0.38, 0.62))
++                    Behavior on color { ColorAnimation { duration: 170 } }
++                }
++
++                Timer {
++                    id: inlineSuggestDebounce
++                    interval: 250
++                    repeat: false
++                    onTriggered: searchField.refreshSuggestions()
++                }
++
++                function refreshSuggestions() {
++                    var keyword = text.trim()
++                    if (!keyword) {
++                        root.searchSuggestions = []
++                        return
++                    }
++                    var serial = ++root.requestSerial
++                    if (root.activeSuggestionRequest)
++                        root.activeSuggestionRequest.abort()
++                    var xhr = new XMLHttpRequest()
++                    root.activeSuggestionRequest = xhr
++                    xhr.onreadystatechange = function() {
++                        if (xhr.readyState !== XMLHttpRequest.DONE || serial !== root.requestSerial)
++                            return
++                        root.activeSuggestionRequest = null
++                        if (xhr.status < 200 || xhr.status >= 300) {
++                            root.searchSuggestions = []
++                            return
++                        }
++                        try {
++                            var response = JSON.parse(xhr.responseText)
++                            var items = response.ok !== false && response.data instanceof Array ? response.data : []
++                            if (text.trim() !== keyword)
++                                return
++                            root.searchSuggestions = items
++                            // AutoSuggestBox filters when its text changes; refresh its built-in model after async response.
++                            root.updatingSuggestions = true
++                            userInput = false
++                            text = ""
++                            userInput = true
++                            text = keyword
++                            root.updatingSuggestions = false
++                        } catch (error) {
++                            root.searchSuggestions = []
++                        }
++                    }
++                    xhr.open("GET", PlazaBridge.baseUrl + "/api/plugins/suggest?q="
++                             + encodeURIComponent(keyword) + "&limit=8")
++                    xhr.send()
++                }
++
++                function submitInlineSearch(keyword) {
++                    var q = keyword.trim()
++                    if (!q)
++                        return
++                    if (root.query === q)
++                        root.search(1, false)
++                    else
++                        root.query = q
++                }
++
++                onTextChanged: {
++                    if (root.updatingSuggestions)
++                        return
++                    root.chosenSuggestion = null
++                    if (text.trim()) {
++                        inlineSuggestDebounce.restart()
++                    } else {
++                        inlineSuggestDebounce.stop()
++                        ++root.requestSerial
++                        if (root.activeSuggestionRequest)
++                            root.activeSuggestionRequest.abort()
++                        root.activeSuggestionRequest = null
++                        root.searchSuggestions = []
++                        if (root.hasQuery)
++                            root.query = ""
++                    }
++                }
++
++                onSuggestionChosen: function(label) {
++                    for (var i = 0; i < root.searchSuggestions.length; ++i) {
++                        if (root.searchSuggestions[i] && root.searchSuggestions[i].label === label) {
++                            root.chosenSuggestion = root.searchSuggestions[i]
++                            return
++                        }
++                    }
++                }
++
++                onAccepted: {
++                    var keyword = text.trim()
++                    if (!keyword)
++                        return
++                    if (root.chosenSuggestion && root.chosenSuggestion.type === "plugin" && root.chosenSuggestion.pluginId) {
++                        navigationView.push(PathManager.qml("pages/plaza/Plugin.qml"), { pluginId: root.chosenSuggestion.pluginId })
++                    } else {
++                        submitInlineSearch(root.chosenSuggestion && root.chosenSuggestion.value ? root.chosenSuggestion.value : keyword)
++                    }
++                    root.chosenSuggestion = null
++                }
++            }
++
++
++        }
+     }
+ 
+     ColumnLayout {

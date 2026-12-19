@@ -1,0 +1,1223 @@
+--- a/Settings.qml
++++ b/Settings.qml
+@@ -1,36 +1,404 @@
+ import QtQuick
+ import QtQuick.Controls
+ import QtQuick.Layouts
++import Qt5Compat.GraphicalEffects
+ import RinUI
+ import ClassWidgets.Components
+ 
+-
+-FluentWindow {
+-    id: settingsWindow
++// Liquid Glass · website-style Settings window.
++// @liquidglass-host-patch 0.1.0
++// Top pill navigation, About/Update on the right, expandable sub-menus for
++// Notification & Time and for plugin settings pages, springy rebound effects.
++FluentWindowBase {
++    id: root
+     icon: PathManager.assets("images/icons/cw2_settings.png")
+     title: qsTr("Settings")
+-    width: Math.max(Screen.width * 0.6, 900)
+-    height: Math.max(Screen.height * 0.7, 640)
+-    minimumWidth: 600
+-    // visible: true
++    width: Math.max(Screen.width * 0.62, 1000)
++    height: Math.max(Screen.height * 0.74, 680)
++    minimumWidth: 1180
++    minimumHeight: 640
++    titleEnabled: false
++    // Home.qml / About.qml resolve these names from the page creation context.
++    property var window: root
++    property QtObject navigationView: QtObject {
++        function push(page) { root.navigateUrl(page, {}, "") }
++        function safePush(page) { root.navigateUrl(page, {}, "") }
++        function pop() {}
++    }
+ 
+     onClosing: function(event) {
+         event.accepted = false
+         WindowManager.closeSettings()
+     }
+ 
+-    titleBarArea: RowLayout {
++    readonly property bool darkMode: Theme.currentTheme ? Theme.currentTheme.isDark : false
++    readonly property color accent: Utils.primaryColor
++    readonly property color accentInk: darkMode ? "#8AD8FF" : "#0B87B3"
++    // 深色直接使用 RinUI 原版 Dark 的黑色体系（#202020 背景、白色文字、中性灰玻璃）
++    readonly property color ink: darkMode ? "#FFFFFF" : "#133246"
++    readonly property color inkSoft: darkMode ? Qt.rgba(1, 1, 1, 0.6047) : Qt.rgba(0.12, 0.28, 0.38, 0.62)
++    readonly property color glassFill: darkMode ? Qt.rgba(1, 1, 1, 0.0605) : Qt.rgba(1, 1, 1, 0.60)
++    readonly property color glassBorder: darkMode ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.92)
++    readonly property color hoverFill: darkMode ? Qt.rgba(1, 1, 1, 0.0837) : Qt.rgba(1, 1, 1, 0.60)
++    readonly property color activeFill: darkMode ? Qt.rgba(1, 1, 1, 0.09) : Qt.rgba(1, 1, 1, 0.96)
++    readonly property color activeBorder: darkMode ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(0.66, 0.86, 0.95, 0.85)
++    readonly property color menuBg: darkMode ? "#FF2C2C2C" : "#FAFFFFFF"
++
++    // ---- 全局搜索（左上角图标，点击展开） ----
++    property bool searchExpanded: false
++    property string searchQuery: ""
++    property var searchResults: []
++    property string searchNoMatchText: qsTr("没有找到匹配的设置项")
++
++    property var tabs: [
++        { key: "home", title: qsTr("Home"), source: PathManager.qml("pages/settings/Home.qml") },
++        { key: "general", title: qsTr("General"), source: PathManager.qml("pages/settings/General/Index.qml") },
++        { key: "widgets", title: qsTr("Widgets"), source: PathManager.qml("pages/settings/General/Widgets.qml") },
++        { key: "interactions", title: qsTr("Interactions"), source: PathManager.qml("pages/settings/General/Interactions.qml") },
++        { key: "palette", title: qsTr("Personalization"), source: PathManager.qml("pages/settings/Personalization.qml") },
++        { key: "notice", title: qsTr("Notification & Time"), source: PathManager.qml("pages/settings/notificationAndTime/Notification.qml"), hasMenu: true },
++        { key: "plugins", title: qsTr("Plugins"), source: PathManager.qml("pages/settings/Plugins.qml"), hasMenu: true }
++    ]
++    property var rightPages: [
++        { key: "about", title: qsTr("About"), icon: "ic_fluent_info_20_regular", source: PathManager.qml("pages/settings/About.qml") },
++        { key: "update", title: qsTr("Update"), icon: "ic_fluent_arrow_sync_20_regular", source: PathManager.qml("pages/settings/Update.qml") }
++    ]
++    property string pageKey: "home"
++    property string pageSource: tabs[0].source
++    property string openMenu: ""
++    // ---- 顶部导航的「按住拖动高亮块」状态（仿深清电脑端） ----
++    property bool navDragActive: false
++    // 首次打开时不要从 x=0 滑到当前项，禁用初始高亮动画，避免开窗左右晃动
++    property bool navReady: false
++    property real navDragX: 0
++    property int navDragIndex: 0
++    property bool navDragSuppressClick: false
++    property real navPressX: 0
++    property int activeTabIndex: {
++        for (var i = 0; i < tabs.length; i++) {
++            if (tabs[i].key === pageKey) return i
++        }
++        return -1
++    }
++
++    // ---------- sub menus ------------------------------------------------
++    function menuModel(key) {
++        if (key === "notice") {
++            return [
++                { title: qsTr("Notification"), source: PathManager.qml("pages/settings/notificationAndTime/Notification.qml"), properties: {} },
++                { title: qsTr("Time"), source: PathManager.qml("pages/settings/notificationAndTime/Time.qml"), properties: {} }
++            ]
++        }
++        if (key === "plugins") {
++            var list = (typeof UtilsBackend !== "undefined" && UtilsBackend && UtilsBackend.extraSettings) ? UtilsBackend.extraSettings : []
++            var out = []
++            for (var i = 0; i < list.length; i++) {
++                out.push({
++                    title: list[i].title || list[i].id || "Plugin",
++                    source: String(list[i].page || ""),
++                    properties: list[i].properties || {}
++                })
++            }
++            return out
++        }
++        return []
++    }
++
++    function keyForSource(src) {
++        var s = String(src)
++        for (var i = 0; i < tabs.length; i++) {
++            if (String(tabs[i].source) === s) return tabs[i].key
++        }
++        for (var j = 0; j < rightPages.length; j++) {
++            if (String(rightPages[j].source) === s) return rightPages[j].key
++        }
++        if (s.indexOf("notificationAndTime/") >= 0) return "notice"
++        if (s.indexOf("General/Widgets.qml") >= 0) return "widgets"
++        if (s.indexOf("General/Index.qml") >= 0) return "general"
++        if (s.indexOf("General/Interactions.qml") >= 0) return "interactions"
++        if (s.indexOf("pages/settings/Personalization.qml") >= 0) return "palette"
++        if (s.indexOf("pages/settings/Plugins.qml") >= 0) return "plugins"
++        if (s.indexOf("pages/settings/About.qml") >= 0) return "about"
++        if (s.indexOf("pages/settings/Update.qml") >= 0) return "update"
++        var pl = menuModel("plugins")
++        for (var k = 0; k < pl.length; k++) {
++            if (String(pl[k].source) === s) return "plugins"
++        }
++        return ""
++    }
++
++    function loadPage(source, properties) {
++        var s = String(source)
++        if (!s) return
++        if (s === root.pageSource && pageLoader.item && pageLoader.item !== undefined) {
++            return
++        }
++        root.pageSource = s
++        pageLoader.setSource(s, properties || {})
++    }
++
++    function navigateUrl(src, properties, groupKey) {
++        var s = String(src)
++        var key = groupKey !== "" && groupKey !== undefined ? groupKey : keyForSource(s)
++        root.openMenu = ""
++        if (key !== "") root.pageKey = key
++        root.loadPage(s, properties || {})
++        root.syncHighlight()
++    }
++
++    function collapseSearch() {
++        root.searchExpanded = false
++        root.searchQuery = ""
++        root.searchResults = []
++    }
++    function expandSearch() {
++        root.openMenu = ""
++        root.searchExpanded = true
++        root.searchQuery = ""
++        root.searchResults = []
++        Qt.callLater(function() { searchInput.forceActiveFocus() })
++    }
++    function searchSourceFor(key, which) {
++        for (var i = 0; i < root.tabs.length; i++)
++            if (root.tabs[i].key === key) return root.tabs[i].source
++        for (var j = 0; j < root.rightPages.length; j++)
++            if (root.rightPages[j].key === key) return root.rightPages[j].source
++        if (key === "notice") {
++            return which === "time"
++                ? PathManager.qml("pages/settings/notificationAndTime/Time.qml")
++                : PathManager.qml("pages/settings/notificationAndTime/Notification.qml")
++        }
++        return ""
++    }
++    function searchKeywordEntries() {
++        return [
++            { title: qsTr("透明度 / 不透明度"), sub: qsTr("设置 → 小组件"), key: "widgets", words: "透明 不透明 透明度 opacity 玻璃" },
++            { title: qsTr("小组件缩放 / 圆角 / 字体"), sub: qsTr("设置 → 小组件"), key: "widgets", words: "缩放 圆角 半径 字体 大小 位置 显示 置顶 置底 迷你模式" },
++            { title: qsTr("主题 / 个性化 / 主题色"), sub: qsTr("设置 → 个性化"), key: "palette", words: "主题 个性化 主题色 颜色模式 浅色 深色 自动 Liquid Glass 液态玻璃" },
++            { title: qsTr("语言 / 开机自启动 / 调试模式"), sub: qsTr("设置 → 通用"), key: "general", words: "语言 language 启动 自启 开机 调试 debug 外观" },
++            { title: qsTr("互动 / 点击隐藏 / 悬停"), sub: qsTr("设置 → 互动"), key: "interactions", words: "互动 交互 点击 隐藏 悬停 鼠标 动效" },
++            { title: qsTr("通知开关 / 声音 / 持续时间"), sub: qsTr("设置 → 通知"), key: "notice", words: "通知 声音 提醒 时长 持续时间 推送 提供者 免打扰" },
++            { title: qsTr("时间校准 / 时差"), sub: qsTr("设置 → 通知与时间 → 时间"), key: "notice", which: "time", words: "时间 校准 时差 时钟 倒计时" },
++            { title: qsTr("插件管理 / 导入插件"), sub: qsTr("设置 → 插件"), key: "plugins", words: "插件 管理 导入 安装 启用 禁用 卸载 删除 更新" },
++            { title: qsTr("关于 / 版本 / 许可证"), sub: qsTr("设置"), key: "about", words: "关于 版本 许可 仓库 致谢 安全模式 初次引导" },
++            { title: qsTr("检查更新 / 更新通道 / 镜像源"), sub: qsTr("设置 → 更新"), key: "update", words: "更新 检查 通道 镜像 自动更新 下载" },
++            { title: qsTr("Liquid Glass 主题设置"), sub: qsTr("设置 → 插件 → Liquid Glass Theme"), key: "plugins", words: "液态玻璃 主题设置 画质 折射 磨砂 白度 抗锯齿 帧率 投影" }
++        ]
++    }
++    function updateSearchResults() {
++        var query = root.searchQuery.trim().toLowerCase()
++        if (query.length === 0) { root.searchResults = []; return }
++        var parts = query.split(/s+/)
++        var index = []
++        for (var i = 0; i < root.tabs.length; i++) {
++            var tb = root.tabs[i]
++            index.push({ title: tb.title, sub: qsTr("设置页面"), source: String(tb.source), key: tb.key, properties: {}, words: tb.key })
++        }
++        for (var j = 0; j < root.rightPages.length; j++) {
++            var rp = root.rightPages[j]
++            index.push({ title: rp.title, sub: qsTr("设置页面"), source: String(rp.source), key: rp.key, properties: {}, words: rp.key })
++        }
++        var noticeList = root.menuModel("notice")
++        for (var n = 0; n < noticeList.length; n++)
++            index.push({ title: noticeList[n].title, sub: qsTr("通知与时间"), source: String(noticeList[n].source), key: "notice", properties: {}, words: "notice time" })
++        var pluginList = root.menuModel("plugins")
++        for (var k = 0; k < pluginList.length; k++)
++            index.push({ title: pluginList[k].title, sub: qsTr("插件设置页"), source: String(pluginList[k].source), key: "plugins", properties: pluginList[k].properties || {}, words: "plugin 插件 设置" })
++        var kw = root.searchKeywordEntries()
++        for (var m = 0; m < kw.length; m++) {
++            var e = kw[m]
++            index.push({ title: e.title, sub: e.sub, source: String(root.searchSourceFor(e.key, e.which || "")), key: e.key, properties: {}, words: e.words || "" })
++        }
++        var out = []
++        for (var x = 0; x < index.length; x++) {
++            var item = index[x]
++            if (!item.source) continue
++            var hay = (item.title + " " + item.sub + " " + item.words).toLowerCase()
++            var ok = true
++            for (var p = 0; p < parts.length; p++) { if (hay.indexOf(parts[p]) < 0) { ok = false; break } }
++            if (ok) out.push(item)
++            if (out.length >= 8) break
++        }
++        root.searchResults = out
++    }
++    function openSearchResult(item) {
++        if (!item) return
++        root.collapseSearch()
++        root.navigateUrl(item.source, item.properties || {}, item.key || "")
++    }
++    function activateFirstSearchResult() {
++        if (root.searchResults.length > 0) root.openSearchResult(root.searchResults[0])
++    }
++
++    function selectTab(i, fromDrag) {
++        var t = root.tabs[i]
++        if (!t) return
++        root.collapseSearch()
++        var hasSub = t.key === "notice" || t.key === "plugins"
++        if (hasSub && root.pageKey === t.key && fromDrag !== true) {
++            root.openMenu = root.openMenu === t.key ? "" : t.key
++            root.syncHighlight()
++            return
++        }
++        root.openMenu = ""
++        root.pageKey = t.key
++        root.loadPage(t.source, {})
++        root.syncHighlight()
++    }
++
++    function selectSub(item, groupKey) {
++        root.openMenu = ""
++        root.collapseSearch()
++        root.pageKey = groupKey
++        root.loadPage(item.source, item.properties || {})
++        root.syncHighlight()
++    }
++
++    function selectRight(i) {
++        var p = root.rightPages[i]
++        if (!p) return
++        root.openMenu = ""
++        root.collapseSearch()
++        root.pageKey = p.key
++        root.loadPage(p.source, {})
++        root.syncHighlight()
++    }
++
++    // ---------- sliding highlight (rebound like 深清's navHighlight) -------
++    function syncHighlight() {
++        if (root.activeTabIndex < 0) {
++            navHighlight.visible = false
++            return
++        }
++        var it = tabsRepeater.itemAt(root.activeTabIndex)
++        if (!it) { Qt.callLater(root.syncHighlight); return }
++        navHighlight.visible = true
++        // 高亮块比菜单项大一圈（宽 +10 / 高 +6），和深清电脑端的 NavHighlight 一致
++        navHighlight.x = navRow.x + it.x - 5
++        navHighlight.width = it.width + 10
++        if (!root.navReady)
++            Qt.callLater(function() { root.navReady = true })
++    }
++
++    // ---- 导航高亮拖拽（横向）：按住 200ms 后高亮块放大并随鼠标移动，松手吸附到最近项 ----
++    function navEntryCenterX(entryIndex) {
++        var it = tabsRepeater.itemAt(entryIndex)
++        if (it) return it.mapToItem(navShell, it.width / 2, it.height / 2).x
++        return 0
++    }
++    function nearestNavEntryX(pointerX) {
++        var best = 0
++        var bestDistance = 1e9
++        for (var i = 0; i < root.tabs.length; i++) {
++            var distance = Math.abs(root.navEntryCenterX(i) - pointerX)
++            if (distance < bestDistance) { bestDistance = distance; best = i }
++        }
++        return best
++    }
++    function beginNavDrag(pointerX) {
++        root.navDragActive = true
++        root.navDragSuppressClick = false
++        root.updateNavDrag(pointerX)
++    }
++    function updateNavDrag(pointerX) {
++        if (!root.navDragActive) return
++        var first = root.navEntryCenterX(0)
++        var last = root.navEntryCenterX(root.tabs.length - 1)
++        var clamped = Math.max(first, Math.min(last, pointerX))
++        var idx = root.nearestNavEntryX(clamped)
++        var it = tabsRepeater.itemAt(idx)
++        root.navDragIndex = idx
++        root.navDragX = clamped
++        navHighlight.visible = true
++        navHighlight.height = 52
++        navHighlight.width = (it ? it.width : 80) + 10
++        navHighlight.x = clamped - navHighlight.width / 2
++    }
++    function endNavDrag() {
++        if (!root.navDragActive) return
++        var target = root.navDragIndex
++        root.navDragActive = false
++        root.navDragSuppressClick = true
++        navSuppressTimer.restart()
++        navHighlight.height = 52
++        root.selectTab(target, true)
++        root.syncHighlight()
++    }
++    function cancelNavDrag() {
++        root.navDragActive = false
++        root.navDragSuppressClick = true
++        navSuppressTimer.restart()
++        root.syncHighlight()
++    }
++    onActiveTabIndexChanged: Qt.callLater(root.syncHighlight)
++    onWidthChanged: { Qt.callLater(root.syncHighlight); if (root.openMenu !== "") Qt.callLater(updateMenuAnchor) }
++    onDarkModeChanged: Qt.callLater(root.syncHighlight)
++
++    // ---------- window backdrop (official website's airy aqua light) ------
++    background: Item {
+         anchors.fill: parent
+-
+-        RestartButton {
+-            Layout.alignment: Qt.AlignRight
+-        }
+-    }
+-
+-    // 安全模式：通过 floatLayer 居中显示在窗口顶部
++        Rectangle {
++            anchors.fill: parent
++            radius: Theme.currentTheme.appearance.windowRadius
++            gradient: Gradient {
++                GradientStop { position: 0.0; color: root.darkMode ? "#202020" : "#F9FDFF" }
++                GradientStop { position: 0.45; color: root.darkMode ? "#202020" : "#E7F6FD" }
++                GradientStop { position: 1.0; color: root.darkMode ? "#202020" : "#DDF1FB" }
++            }
++        }
++        Canvas {
++            id: skyCanvas
++            anchors.fill: parent
++            property bool dark: root.darkMode
++            onDarkChanged: requestPaint()
++            onWidthChanged: requestPaint()
++            onHeightChanged: requestPaint()
++            renderTarget: Canvas.Image
++            renderStrategy: Canvas.Cooperative
++            onPaint: {
++                var ctx = getContext("2d")
++                var w = width, h = height
++                ctx.clearRect(0, 0, w, h)
++                function glow(x, y, r, rgb, a) {
++                    var g = ctx.createRadialGradient(x, y, 0, x, y, r)
++                    g.addColorStop(0, "rgba(" + rgb + "," + a + ")")
++                    g.addColorStop(0.55, "rgba(" + rgb + "," + (a * 0.45) + ")")
++                    g.addColorStop(1, "rgba(" + rgb + ",0)")
++                    ctx.fillStyle = g
++                    ctx.fillRect(x - r, y - r, r * 2, r * 2)
++                }
++                if (!dark) {
++                    glow(w * 0.17, h * 0.12, w * 0.55, "138,222,248", 0.80)
++                    glow(w * 0.88, h * 0.02, w * 0.42, "122,208,242", 0.70)
++                    glow(w * 0.66, h * 0.84, w * 0.50, "176,220,250", 0.55)
++                    glow(w * 0.05, h * 0.86, w * 0.38, "255,255,255", 0.95)
++                    glow(w * 0.52, h * 0.26, w * 0.30, "255,255,255", 0.55)
++                }
++            }
++            Component.onCompleted: requestPaint()
++        }
++    }
++
++    // ---------- shell -----------------------------------------------------
++    Item {
++        id: stage
++        anchors.fill: parent
++
++        NumberAnimation {
++            id: pageFade
++            target: null
++            property: "opacity"
++            from: 0
++            to: 1
++            duration: 200
++            easing.type: Easing.OutCubic
++        }
++
++
++
++    // ---- safe mode notice (kept from the original settings window) ----
+     Component {
+         id: safeModeNoticeComponent
+-
+         SafeModeNotice {
+             closable: true
+             position: Position.Top
+@@ -42,80 +410,724 @@
+         }
+     }
+ 
++
++        // click on empty background closes the dropdown
++        MouseArea {
++            anchors.fill: parent
++            acceptedButtons: Qt.LeftButton
++            onPressed: {
++                root.openMenu = ""
++                if (root.searchExpanded) root.collapseSearch()
++            }
++            z: 0
++        }
++        // 点击菜单/搜索之外的内容区域（被内容卡片覆盖的部分）也关闭浮层
++        MouseArea {
++            id: dismissLayer
++            anchors.fill: parent
++            visible: root.openMenu !== "" || root.searchExpanded
++            enabled: visible
++            acceptedButtons: Qt.LeftButton
++            z: 4
++            onPressed: {
++                root.openMenu = ""
++                if (root.searchExpanded) root.collapseSearch()
++            }
++        }
++        Shortcut {
++            sequence: "Escape"
++            onActivated: {
++                if (root.searchExpanded) root.collapseSearch()
++                else if (root.openMenu !== "") root.openMenu = ""
++                else if (searchInput.text.length > 0) { searchInput.text = ""; root.searchQuery = ""; root.updateSearchResults() }
++            }
++        }
++
++        Item {
++            id: topBar
++            x: 0
++            y: 0
++            width: parent.width
++            height: 88
++            z: 5
++
++            // ---- centered glass pill navigation ----
++            Rectangle {
++                id: navShadow
++                x: navShell.x
++                y: navShell.y + 7
++                width: navShell.width
++                height: navShell.height
++                radius: height / 2
++                color: root.darkMode ? "#44000000" : "#222A86A8"
++            }
++            Rectangle {
++                id: navShell
++                x: (parent.width - width) / 2 + (root.searchExpanded ? 95 : 0)
++                y: (parent.height - height) / 2
++                width: navRow.implicitWidth + 20
++                height: 54
++                radius: height / 2
++                color: root.glassFill
++                border.width: 1
++                border.color: root.glassBorder
++                Behavior on x { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
++                Rectangle {
++                    id: navHighlight
++                    y: (navShell.height - height) / 2
++                    height: 52
++                    radius: 26
++                    visible: false
++                    color: root.activeFill
++                    border.width: 1
++                    border.color: root.activeBorder
++                    opacity: 0.98
++                    // 拖动时放大（> 菜单项 46），松手 OutElastic 回弹
++                    scale: root.navDragActive ? 1.12 : 1.0
++                    Behavior on scale {
++                        NumberAnimation {
++                            duration: root.navDragActive ? 200 : 460
++                            easing.type: root.navDragActive ? Easing.OutCubic : Easing.OutElastic
++                            easing.amplitude: 0.9
++                            easing.period: 0.5
++                        }
++                    }
++                    Behavior on x { enabled: root.navReady && !root.navDragActive; NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
++                    Behavior on width { enabled: root.navReady; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
++                }
++
++                Row {
++                    id: navRow
++                    anchors.centerIn: parent
++                    // 高亮块比菜单项宽 +10（左右各 5），间距至少 10 才不会盖到相邻项
++                    spacing: 10
++                    height: 46
++
++                    Repeater {
++                        id: tabsRepeater
++                        model: root.tabs
++                        delegate: Rectangle {
++                            id: tabItem
++                            property string tabKey: modelData.key
++                            property bool isActive: root.pageKey === modelData.key
++                            property bool menuOpen: root.openMenu === modelData.key
++                            property bool dragPassed: root.navDragActive && root.navDragIndex === index
++                            width: tabContent.implicitWidth + 34
++                            height: navRow.height
++                            color: "transparent"
++                            scale: tabMouse.pressed && !root.navDragActive ? 0.92 : 1.0
++                            Behavior on scale {
++                                NumberAnimation {
++                                    duration: tabMouse.pressed ? 90 : 440
++                                    easing.type: tabMouse.pressed ? Easing.OutCubic : Easing.OutElastic
++                                    easing.amplitude: 0.9
++                                    easing.period: 0.5
++                                }
++                            }
++
++                            Rectangle {
++                                anchors.fill: parent
++                                radius: height / 2
++                                color: "transparent"
++                                border.width: 0
++                                HoverHandler { id: tabHover }
++                                Rectangle {
++                                    anchors.fill: parent
++                                    radius: height / 2
++                                    color: (tabHover.hovered || tabItem.menuOpen) && !tabItem.isActive && !root.navDragActive ? root.hoverFill : "transparent"
++                                    Behavior on color { ColorAnimation { duration: 140 } }
++                                }
++                            }
++
++                            Row {
++                                id: tabContent
++                                anchors.centerIn: parent
++                                spacing: 3
++
++                                Text {
++                                    anchors.verticalCenter: parent.verticalCenter
++                                    text: modelData.title
++                                    color: (tabItem.isActive || tabItem.dragPassed) ? root.accentInk : root.ink
++                                    font.pixelSize: 15
++                                    font.weight: (tabItem.isActive || tabItem.dragPassed) ? Font.DemiBold : Font.Medium
++                                    renderType: Text.NativeRendering
++                                    Behavior on color { ColorAnimation { duration: 180 } }
++                                }
++                                Icon {
++                                    visible: modelData.hasMenu === true
++                                    anchors.verticalCenter: parent.verticalCenter
++                                    name: "ic_fluent_chevron_down_20_regular"
++                                    size: 13
++                                    color: (tabItem.isActive || tabItem.dragPassed) ? root.accentInk : root.inkSoft
++                                    rotation: tabItem.menuOpen ? 180 : 0
++                                    Behavior on rotation { NumberAnimation { duration: 280; easing.type: Easing.OutBack } }
++                                }
++                            }
++
++                            Timer {
++                                id: navLongPress
++                                interval: 200
++                                repeat: false
++                                onTriggered: root.beginNavDrag(root.navPressX)
++                            }
++                            MouseArea {
++                                id: tabMouse
++                                anchors.fill: parent
++                                hoverEnabled: true
++                                cursorShape: Qt.PointingHandCursor
++                                preventStealing: true
++                                onPressed: (mouse) => {
++                                    var p = mapToItem(navShell, mouse.x, mouse.y)
++                                    root.navPressX = p.x
++                                    navLongPress.restart()
++                                }
++                                onReleased: {
++                                    navLongPress.stop()
++                                    if (root.navDragActive) root.endNavDrag()
++                                }
++                                onCanceled: {
++                                    navLongPress.stop()
++                                    if (root.navDragActive) root.cancelNavDrag()
++                                }
++                                onPositionChanged: (mouse) => {
++                                    if (navLongPress.running || root.navDragActive) {
++                                        var p = mapToItem(navShell, mouse.x, mouse.y)
++                                        root.navPressX = p.x
++                                        if (root.navDragActive) root.updateNavDrag(p.x)
++                                    }
++                                }
++                                onClicked: {
++                                    if (root.navDragSuppressClick) {
++                                        root.navDragSuppressClick = false
++                                        return
++                                    }
++                                    root.selectTab(index)
++                                }
++                            }
++                            Component.onCompleted: Qt.callLater(root.syncHighlight)
++                        }
++                    }
++                }
++            }
++
++            // ---- right side: About / Update (moved from the old sidebar) ----
++            Row {
++                anchors.right: parent.right
++                anchors.rightMargin: 26
++                anchors.verticalCenter: parent.verticalCenter
++                spacing: 10
++
++                RestartButton { anchors.verticalCenter: parent.verticalCenter }
++
++                Repeater {
++                    model: root.rightPages
++                    delegate: Item {
++                        id: rightBtn
++                        width: 44
++                        height: 44
++                        property bool active: root.pageKey === modelData.key
++                        scale: rightMouse.pressed ? 0.92 : 1.0
++                        Behavior on scale {
++                            NumberAnimation {
++                                duration: rightMouse.pressed ? 90 : 440
++                                easing.type: rightMouse.pressed ? Easing.OutCubic : Easing.OutElastic
++                                easing.amplitude: 0.9
++                                easing.period: 0.5
++                            }
++                        }
++
++                        Rectangle {
++                            anchors.fill: parent
++                            radius: width / 2
++                            color: rightBtn.active ? root.activeFill : (rightHover.hovered ? root.hoverFill : root.glassFill)
++                            border.width: 1
++                            border.color: rightBtn.active ? root.activeBorder : root.glassBorder
++                            Behavior on color { ColorAnimation { duration: 150 } }
++                            layer.enabled: true
++                            layer.effect: DropShadow {
++                                transparentBorder: true
++                                horizontalOffset: 0
++                                verticalOffset: 4
++                                radius: 14
++                                samples: 17
++                                color: root.darkMode ? "#44000000" : "#222A86A8"
++                            }
++                        }
++                        Icon {
++                            anchors.centerIn: parent
++                            name: modelData.icon
++                            size: 19
++                            color: rightBtn.active ? root.accentInk : root.ink
++                        }
++                        MouseArea {
++                            id: rightMouse
++                            anchors.fill: parent
++                            hoverEnabled: true
++                            cursorShape: Qt.PointingHandCursor
++                            onClicked: root.selectRight(index)
++                        }
++                        HoverHandler { id: rightHover }
++                        ToolTip {
++                            visible: rightHover.hovered
++                            delay: 450
++                            text: modelData.title
++                        }
++                    }
++                }
++            }
++
++            // ---- 全局搜索：左上角圆形图标，点击弹性展开为搜索框 ----
++            Item {
++                id: searchArea
++                x: 26
++                anchors.verticalCenter: parent.verticalCenter
++                width: root.searchExpanded ? 290 : 44
++                height: 44
++                z: 8
++                Behavior on width {
++                    NumberAnimation {
++                        duration: root.searchExpanded ? 440 : 220
++                        easing.type: root.searchExpanded ? Easing.OutBack : Easing.OutCubic
++                        easing.overshoot: 1.3
++                    }
++                }
++
++                Rectangle {
++                    anchors.fill: parent
++                    radius: height / 2
++                    color: root.searchExpanded ? (root.darkMode ? "#FF2C2C2C" : "#F7FFFFFF") : (searchOpenMouse.containsMouse ? root.hoverFill : root.glassFill)
++                    border.width: 1
++                    border.color: root.searchExpanded ? root.activeBorder : root.glassBorder
++                    clip: true
++                    Behavior on color { ColorAnimation { duration: 150 } }
++
++                    RowLayout {
++                        anchors.fill: parent
++                        anchors.leftMargin: 13
++                        anchors.rightMargin: 10
++                        spacing: 6
++
++                        Icon {
++                            name: "ic_fluent_search_20_regular"
++                            size: 18
++                            color: root.searchExpanded ? root.accentInk : root.ink
++                        }
++                        Item {
++                            Layout.fillWidth: true
++                            Layout.fillHeight: true
++                            visible: root.searchExpanded
++                            TextInput {
++                                id: searchInput
++                                anchors.fill: parent
++                                verticalAlignment: TextInput.AlignVCenter
++                                color: root.ink
++                                selectionColor: root.accent
++                                selectedTextColor: "#ffffff"
++                                font.pixelSize: 14
++                                clip: true
++                                selectByMouse: true
++                                onTextChanged: {
++                                    root.searchQuery = text
++                                    root.updateSearchResults()
++                                }
++                                onAccepted: root.activateFirstSearchResult()
++                                Keys.onEscapePressed: root.collapseSearch()
++                            }
++                            Text {
++                                anchors.fill: parent
++                                verticalAlignment: Text.AlignVCenter
++                                // 中文输入法拼写(preedit)期间要隐藏占位文字，否则会和候选文字叠在一起
++                                visible: searchInput.text.length === 0 && searchInput.preeditText.length === 0
++                                text: qsTr("搜索设置项…")
++                                color: root.inkSoft
++                                font.pixelSize: 14
++                                renderType: Text.NativeRendering
++                            }
++                        }
++                        Text {
++                            visible: root.searchExpanded && root.searchQuery.length > 0
++                            Layout.preferredWidth: 20
++                            horizontalAlignment: Text.AlignHCenter
++                            verticalAlignment: Text.AlignVCenter
++                            text: "×"
++                            color: root.inkSoft
++                            font.pixelSize: 18
++                            MouseArea {
++                                anchors.fill: parent
++                                cursorShape: Qt.PointingHandCursor
++                                onClicked: {
++                                    searchInput.text = ""
++                                    root.searchQuery = ""
++                                    root.searchResults = []
++                                    searchInput.forceActiveFocus()
++                                }
++                            }
++                        }
++                    }
++                }
++
++                MouseArea {
++                    id: searchOpenMouse
++                    anchors.fill: parent
++                    enabled: !root.searchExpanded
++                    hoverEnabled: true
++                    cursorShape: Qt.PointingHandCursor
++                    onClicked: root.expandSearch()
++                }
++            }
++
++            // 搜索结果面板（与下拉菜单同样的玻璃样式）
++            Item {
++                id: searchPanel
++                property bool shown: root.searchExpanded && root.searchQuery.trim().length > 0
++                x: searchArea.x
++                y: searchArea.y + searchArea.height + 10
++                width: 430
++                height: root.searchResults.length === 0 ? 54 : Math.min(8 * 48 + 16, root.searchResults.length * 48 + 16)
++                visible: opacity > 0.01
++                opacity: shown ? 1 : 0
++                scale: shown ? 1.0 : 0.88
++                z: 60
++                Behavior on opacity { NumberAnimation { duration: shown ? 130 : 150 } }
++                Behavior on scale {
++                    NumberAnimation {
++                        duration: searchPanel.shown ? 420 : 140
++                        easing.type: searchPanel.shown ? Easing.OutBack : Easing.OutCubic
++                        easing.overshoot: 1.4
++                    }
++                }
++                Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
++
++                Rectangle {
++                    anchors.fill: parent
++                    radius: 22
++                    color: root.menuBg
++                    border.width: 1
++                    border.color: root.darkMode ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.95)
++                    layer.enabled: true
++                    layer.effect: DropShadow {
++                        transparentBorder: true
++                        horizontalOffset: 0
++                        verticalOffset: 10
++                        radius: 26
++                        samples: 31
++                        color: root.darkMode ? "#77000000" : "#33225E7A"
++                    }
++                }
++
++                Column {
++                    id: searchResultsColumn
++                    x: 8
++                    y: 8
++                    width: parent.width - 16
++                    spacing: 2
++
++                    Repeater {
++                        model: root.searchResults
++                        delegate: Item {
++                            id: searchRow
++                            width: searchResultsColumn.width
++                            height: 48
++                            scale: rowClick.pressed ? 0.97 : 1.0
++                            Behavior on scale {
++                                NumberAnimation {
++                                    duration: rowClick.pressed ? 90 : 420
++                                    easing.type: rowClick.pressed ? Easing.OutCubic : Easing.OutElastic
++                                    easing.amplitude: 0.9
++                                    easing.period: 0.5
++                                }
++                            }
++                            Rectangle {
++                                anchors.fill: parent
++                                radius: 14
++                                color: rowHover.hovered ? (root.darkMode ? Qt.rgba(1, 1, 1, 0.0837) : "#EAF7FD") : "transparent"
++                                Behavior on color { ColorAnimation { duration: 120 } }
++                            }
++                            Column {
++                                anchors.left: parent.left
++                                anchors.leftMargin: 14
++                                anchors.right: parent.right
++                                anchors.rightMargin: 14
++                                anchors.verticalCenter: parent.verticalCenter
++                                spacing: 2
++                                Text {
++                                    width: parent.width
++                                    text: modelData.title
++                                    color: root.ink
++                                    font.pixelSize: 14
++                                    font.weight: Font.Medium
++                                    elide: Text.ElideRight
++                                    renderType: Text.NativeRendering
++                                }
++                                Text {
++                                    width: parent.width
++                                    text: modelData.sub
++                                    color: root.inkSoft
++                                    font.pixelSize: 11
++                                    elide: Text.ElideRight
++                                    renderType: Text.NativeRendering
++                                }
++                            }
++                            HoverHandler { id: rowHover }
++                            MouseArea {
++                                id: rowClick
++                                anchors.fill: parent
++                                hoverEnabled: true
++                                cursorShape: Qt.PointingHandCursor
++                                onClicked: root.openSearchResult(modelData)
++                            }
++                        }
++                    }
++
++                    Text {
++                        visible: root.searchResults.length === 0
++                        width: parent.width
++                        height: 38
++                        horizontalAlignment: Text.AlignHCenter
++                        verticalAlignment: Text.AlignVCenter
++                        text: root.searchNoMatchText
++                        color: root.inkSoft
++                        font.pixelSize: 13
++                        renderType: Text.NativeRendering
++                    }
++                }
++            }
++        }
++
++        // ---- main glass content panel ----
++        Rectangle {
++            id: contentShadow
++            anchors.fill: contentCard
++            anchors.topMargin: 16
++            anchors.bottomMargin: -4
++            radius: contentCard.radius
++            color: root.darkMode ? "#66000000" : "#33126B92"
++            opacity: 0.55
++            layer.enabled: true
++            layer.effect: FastBlur { radius: 26; transparentBorder: true }
++            z: 1
++        }
++
++        Rectangle {
++            id: contentCard
++            x: 28
++            y: topBar.height + 2
++            width: stage.width - 56
++            height: stage.height - y - 24
++            radius: 28
++            color: root.darkMode ? Qt.rgba(1, 1, 1, 0.0512) : Qt.rgba(1, 1, 1, 0.46)
++            border.width: 1
++            border.color: root.darkMode ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.90)
++            clip: true
++            z: 2
++
++            Rectangle {
++                // soft sheen at the top of the glass sheet（仅浅色官网风；深色保持原版黑色卡片）
++                visible: !root.darkMode
++                anchors.left: parent.left
++                anchors.right: parent.right
++                anchors.top: parent.top
++                height: 120
++                radius: parent.radius
++                gradient: Gradient {
++                    GradientStop { position: 0.0; color: root.darkMode ? Qt.rgba(1,1,1,0.075) : Qt.rgba(1,1,1,0.60) }
++                    GradientStop { position: 1.0; color: Qt.rgba(1,1,1,0.0) }
++                }
++            }
++
++            Loader {
++                id: pageLoader
++                anchors.fill: parent
++                asynchronous: false
++                onLoaded: {
++                    if (item) {
++                        item.width = Qt.binding(function() { return pageLoader.width })
++                        item.height = Qt.binding(function() { return pageLoader.height })
++                        item.opacity = 0
++                        item.scale = 1.0
++                        pageFade.target = item
++                        pageFade.restart()
++                        fadeGuard.restart()
++                    }
++                }
++            }
++        }
++
++        // ---- dropdown menu (like the website's language menu) ----
++        Item {
++            id: dropdown
++            property bool shown: root.openMenu !== ""
++            property string lastKey: ""
++            property string modelKey: root.openMenu !== "" ? root.openMenu : lastKey
++            width: 280
++            height: menuColumn.height + 16
++            visible: shown || opacity > 0.01
++            opacity: shown ? 1 : 0
++            x: 0
++            y: navShellMapping.y + 10 + (shown ? 0 : -8)
++            z: 50
++            scale: shown ? 1.0 : 0.84
++            transformOrigin: Item.Top
++            Behavior on opacity { NumberAnimation { duration: dropdown.shown ? 130 : 170 } }
++            Behavior on scale {
++                NumberAnimation {
++                    duration: dropdown.shown ? 480 : 150
++                    easing.type: dropdown.shown ? Easing.OutElastic : Easing.OutCubic
++                    easing.amplitude: 0.9
++                    easing.period: 0.5
++                }
++            }
++            Behavior on y { NumberAnimation { duration: dropdown.shown ? 420 : 150; easing.type: dropdown.shown ? Easing.OutBack : Easing.OutCubic; easing.overshoot: 1.5 } }
++
++            onShownChanged: {
++                if (shown) { lastKey = root.openMenu; Qt.callLater(root.updateMenuAnchor) }
++            }
++
++            Rectangle {
++                anchors.fill: parent
++                radius: 22
++                color: root.menuBg
++                border.width: 1
++                border.color: root.darkMode ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.95)
++                layer.enabled: true
++                layer.effect: DropShadow {
++                    transparentBorder: true
++                    horizontalOffset: 0
++                    verticalOffset: 10
++                    radius: 26
++                    samples: 31
++                    color: root.darkMode ? "#77000000" : "#33225E7A"
++                }
++            }
++
++            Column {
++                id: menuColumn
++                x: 8
++                y: 8
++                width: parent.width - 16
++                spacing: 2
++                height: menuHeight
++                property real menuHeight: {
++                    var n = menuRepeater.count
++                    return n * 46 + Math.max(0, n - 1) * 2
++                }
++
++                Repeater {
++                    id: menuRepeater
++                    model: root.menuModel(dropdown.modelKey)
++                    delegate: Item {
++                        id: menuRow
++                        width: menuColumn.width
++                        height: 46
++                        property bool active: String(modelData.source) === root.pageSource
++                        scale: rowMouse.pressed ? 0.95 : 1.0
++                        Behavior on scale {
++                            NumberAnimation {
++                                duration: rowMouse.pressed ? 90 : 420
++                                easing.type: rowMouse.pressed ? Easing.OutCubic : Easing.OutElastic
++                                easing.amplitude: 0.9
++                                easing.period: 0.5
++                            }
++                        }
++
++                        Rectangle {
++                            anchors.fill: parent
++                            radius: 15
++                            color: menuRow.active
++                                ? (root.darkMode ? Qt.rgba(1, 1, 1, 0.0837) : "#EAF7FD")
++                                : (rowHover.hovered ? (root.darkMode ? Qt.rgba(1, 1, 1, 0.09) : "#F1F9FD") : "transparent")
++                            Behavior on color { ColorAnimation { duration: 130 } }
++                        }
++                        Text {
++                            anchors.left: parent.left
++                            anchors.leftMargin: 16
++                            anchors.verticalCenter: parent.verticalCenter
++                            text: modelData.title
++                            color: menuRow.active ? root.accentInk : root.ink
++                            font.pixelSize: 15
++                            font.weight: menuRow.active ? Font.DemiBold : Font.Medium
++                            elide: Text.ElideRight
++                            width: parent.width - 62
++                            renderType: Text.NativeRendering
++                        }
++                        Text {
++                            visible: menuRow.active
++                            anchors.right: parent.right
++                            anchors.rightMargin: 16
++                            anchors.verticalCenter: parent.verticalCenter
++                            text: "✓"
++                            color: root.accentInk
++                            font.pixelSize: 15
++                            font.bold: true
++                            renderType: Text.NativeRendering
++                        }
++                        HoverHandler { id: rowHover }
++                        MouseArea {
++                            id: rowMouse
++                            anchors.fill: parent
++                            hoverEnabled: true
++                            cursorShape: Qt.PointingHandCursor
++                            onClicked: root.selectSub(modelData, root.openMenu)
++                        }
++                    }
++                }
++
++                Text {
++                    visible: menuRepeater.count === 0
++                    width: parent.width
++                    height: 40
++                    horizontalAlignment: Text.AlignHCenter
++                    verticalAlignment: Text.AlignVCenter
++                    text: qsTr("No settings pages yet")
++                    color: root.inkSoft
++                    font.pixelSize: 13
++                }
++            }
++        }
++
++        // keeps the dropdown anchored below its tab
++        Item {
++            id: navShellMapping
++            visible: false
++        }
++        Timer {
++            id: navSuppressTimer
++            interval: 400
++            repeat: false
++            onTriggered: root.navDragSuppressClick = false
++        }
++        Timer {
++            id: fadeGuard
++            interval: 650
++            repeat: false
++            onTriggered: {
++                if (pageLoader.item) {
++                    pageLoader.item.opacity = 1
++                    pageLoader.item.scale = 1.0
++                }
++            }
++        }
++    }
++
++    function updateMenuAnchor() {
++        var key = root.openMenu !== "" ? root.openMenu : dropdown.lastKey
++        for (var i = 0; i < root.tabs.length; i++) {
++            if (root.tabs[i].key === key) {
++                var it = tabsRepeater.itemAt(i)
++                if (!it) { Qt.callLater(root.updateMenuAnchor); return }
++                var p = it.mapToItem(stage, 0, 0)
++                var wx = p.x + it.width / 2 - dropdown.width / 2
++                wx = Math.max(16, Math.min(root.width - dropdown.width - 16, wx))
++                dropdown.x = wx
++                navShellMapping.y = navShell.mapToItem(stage, 0, navShell.height).y + 8
++                return
++            }
++        }
++    }
++
+     Component.onCompleted: {
+-        if (AppCentral.safeMode)
+-            floatLayer.createCustom(safeModeNoticeComponent)
+-    }
+-
+-    navigationItems: [
+-        {
+-            title: qsTr("Home"),
+-            page: PathManager.qml("pages/settings/Home.qml"),
+-            icon: "ic_fluent_board_20_regular",
+-            position: Position.Top,
+-        },
+-        {
+-            title: qsTr("General"),
+-            icon: "ic_fluent_settings_20_regular",
+-            page: PathManager.qml("pages/settings/General/Index.qml"),
+-            // subItems: [
+-            //
+-            // ]
+-        },
+-        {
+-            title: qsTr("Widgets"),
+-            page: PathManager.qml("pages/settings/General/Widgets.qml"),
+-            icon: "ic_fluent_apps_20_regular"
+-        },
+-        {
+-            title: qsTr("Interactions"),
+-            page: PathManager.qml("pages/settings/General/Interactions.qml"),
+-            icon: "ic_fluent_hand_draw_20_regular"
+-        },
+-        {
+-            title: qsTr("Personalization"),
+-            icon: "ic_fluent_paint_brush_sparkle_20_regular",
+-            page: PathManager.qml("pages/settings/Personalization.qml"),
+-        },
+-        {
+-            title: qsTr("Notification & Time"),
+-            icon: "ic_fluent_alert_badge_20_regular",
+-            subItems: [
+-                {
+-                    title: qsTr("Notification"),
+-                    page: PathManager.qml("pages/settings/notificationAndTime/Notification.qml"),
+-                    icon: "ic_fluent_alert_badge_20_regular"
+-                },
+-                {
+-                    title: qsTr("Time"),
+-                    page: PathManager.qml("pages/settings/notificationAndTime/Time.qml"),
+-                    icon: "ic_fluent_clock_20_regular"
+-                }
+-            ]
+-        },
+-        {
+-            title: qsTr("Plugins"),
+-            page: PathManager.qml("pages/settings/Plugins.qml"),
+-            icon: "ic_fluent_apps_add_in_20_regular",
+-            expanded: true,
+-            subItems: UtilsBackend && UtilsBackend.extraSettings && UtilsBackend.extraSettings.length > 0 ? UtilsBackend.extraSettings : null
+-        },
+-        {
+-            title: qsTr("About"),
+-            page: PathManager.qml("pages/settings/About.qml"),
+-            icon: "ic_fluent_info_20_regular",
+-            position: Position.Bottom
+-        },
+-        {
+-            title: qsTr("Update"),
+-            page: PathManager.qml("pages/settings/Update.qml"),
+-            icon: "ic_fluent_arrow_sync_20_regular",
+-            position: Position.Bottom
+-        }
+-    ]
+-
+-    // 测试水印
+-    Watermark {
+-        anchors.centerIn: parent
+-    }
+-}+        if (AppCentral.safeMode) floatLayer.createCustom(safeModeNoticeComponent)
++        pageLoader.setSource(root.tabs[0].source, {})
++        Qt.callLater(root.syncHighlight)
++    }
++}

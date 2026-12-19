@@ -1,0 +1,469 @@
+--- a/Editor.qml
++++ b/Editor.qml
+@@ -1,11 +1,14 @@
+ import QtQuick
+ import QtQuick.Controls
+ import QtQuick.Layouts
++import Qt5Compat.GraphicalEffects
+ import RinUI
+ import ClassWidgets.Components
+ 
+ 
+-FluentWindow {
++// Liquid Glass · website-style Schedule Editor shell
++// @liquidglass-host-patch 0.1.0
++FluentWindowBase {
+     id: settingsWindow
+     icon: PathManager.assets("images/icons/cw2_editor.png")
+     title: qsTr("Schedule Editor") + " - " + AppCentral.scheduleEditor.filename + (AppCentral.scheduleEditor.dirty ? " *" : "")
+@@ -13,10 +16,14 @@
+     height: Math.max(Screen.height * 0.7, 700)
+     minimumWidth: 600
+     minimumHeight: 640
++    titleEnabled: false
++    titleBarHeight: Theme.currentTheme.appearance.windowTitleBarHeight
+     // visible: true
+     // navigationView.navMinimumExpandWidth: Screen.width
+     // navigationView.navigationBar.collapsed: true
+ 
++    // 首次打开时禁用初始高亮动画，避免从 x=0 滑入造成左右晃动
++    property bool navReady: false
+     property bool notHint: false
+     property bool hintVisible: false
+ 
+@@ -26,46 +33,6 @@
+             saveTipDialog.open()
+         } else {
+             WindowManager.closeEditor()
+-        }
+-    }
+-
+-    Dialog {
+-        id: saveTipDialog
+-        implicitWidth: Math.min(
+-            Math.max(Utils.dialogMinimumWidth, Math.min(implicitContentWidth + 48, Utils.dialogMaximumWidth)),
+-            Math.max(0, (Overlay.overlay ? Overlay.overlay.width : settingsWindow.width) - 16)
+-        )
+-        implicitHeight: Math.min(
+-            implicitContentHeight + topPadding + bottomPadding + (footer ? footer.implicitHeight : 0),
+-            Math.max(0, (Overlay.overlay ? Overlay.overlay.height : settingsWindow.height) - 16)
+-        )
+-        title: qsTr("Save changes to the timetable")
+-        modal: true
+-        Text {
+-            Layout.fillWidth: true
+-            text: qsTr("Do you want to save the changes to \"%1\"?").arg(AppCentral.scheduleEditor.filename)
+-        }
+-        standardButtons: Dialog.Save | Dialog.Discard | Dialog.Cancel
+-
+-        onAccepted: {
+-            let result = AppCentral.scheduleManager.save()
+-            if (result) {
+-                AppCentral.scheduleEditor.markSaved()
+-                WindowManager.closeEditor()
+-            } else {
+-                floatLayer.createInfoBar({
+-                    title: qsTr("Save Failed"),
+-                    severity: Severity.Error,
+-                    text: qsTr("Failed to save schedule, see log for details")
+-                })
+-            }
+-        }
+-        onDiscarded: {
+-            AppCentral.scheduleManager.reload()
+-            WindowManager.closeEditor()
+-        }
+-        onRejected: {
+-            close()
+         }
+     }
+ 
+@@ -126,42 +93,154 @@
+         }
+     }
+ 
+-    navigationItems: [
+-        // {
+-        //     title: qsTr("Dashboard"),
+-        //     page: PathManager.qml("pages/Home.qml"),
+-        //     icon: "ic_fluent_board_20_regular",
+-        // },
+-        {
+-            title: qsTr("Home"),
+-            icon: "ic_fluent_home_20_regular",
+-            page: PathManager.qml("pages/editor/Home.qml"),
+-            position: Position.Top
+-        },
+-        {
+-            title: qsTr("Timeline"),
+-            icon: "ic_fluent_timeline_20_regular",
+-            page: PathManager.qml("pages/editor/Timeline.qml"),
+-        },
+-        {
+-            title: qsTr("Schedule"),
+-            icon: "ic_fluent_calendar_20_regular",
+-            page: PathManager.qml("pages/editor/Schedule.qml"),
+-        }
+-        ,
+-        {
+-            title: qsTr("Subjects"),
+-            icon: "ic_fluent_book_20_regular",
+-            page: PathManager.qml("pages/editor/Subjects.qml"),
+-        },
+-        {
+-            title: qsTr("Settings"),
+-            icon: "ic_fluent_settings_20_regular",
+-            page: PathManager.qml("pages/editor/Settings.qml"),
+-            position: Position.Bottom
+-        },
++    readonly property bool darkMode: Theme.currentTheme ? Theme.currentTheme.isDark : false
++    readonly property color accentInk: darkMode ? "#8AD8FF" : "#0B87B3"
++    readonly property color ink: darkMode ? "#FFFFFF" : "#133246"
++    readonly property color inkSoft: darkMode ? Qt.rgba(1, 1, 1, 0.6047) : Qt.rgba(0.12, 0.28, 0.38, 0.62)
++    readonly property color glassFill: darkMode ? Qt.rgba(1, 1, 1, 0.0605) : Qt.rgba(1, 1, 1, 0.60)
++    readonly property color glassBorder: darkMode ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.92)
++    readonly property color hoverFill: darkMode ? Qt.rgba(1, 1, 1, 0.0837) : Qt.rgba(1, 1, 1, 0.60)
++    readonly property color activeFill: darkMode ? Qt.rgba(1, 1, 1, 0.09) : Qt.rgba(1, 1, 1, 0.96)
++    readonly property color activeBorder: darkMode ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(0.66, 0.86, 0.95, 0.85)
++
++    property var tabs: [
++        { key: "home", title: qsTr("Home"), source: PathManager.qml("pages/editor/Home.qml") },
++        { key: "timeline", title: qsTr("Timeline"), source: PathManager.qml("pages/editor/Timeline.qml") },
++        { key: "schedule", title: qsTr("Schedule"), source: PathManager.qml("pages/editor/Schedule.qml") },
++        { key: "subjects", title: qsTr("Subjects"), source: PathManager.qml("pages/editor/Subjects.qml") },
++        { key: "settings", title: qsTr("Settings"), source: PathManager.qml("pages/editor/Settings.qml") }
+     ]
+-
++    property string pageKey: "home"
++    property string pageSource: tabs[0].source
++    property int activeTabIndex: {
++        for (var i = 0; i < tabs.length; i++) {
++            if (tabs[i].key === pageKey) return i
++        }
++        return -1
++    }
++
++    function selectTab(i) {
++        var t = tabs[i]
++        if (!t) return
++        rootPageKeyChange(t)
++    }
++    function rootPageKeyChange(t) {
++        settingsWindow.pageKey = t.key
++        if (pageLoader.item && settingsWindow.pageSource === t.source) {
++            settingsWindow.syncHighlight()
++            return
++        }
++        pageLoader.setSource(t.source, {})
++        settingsWindow.pageSource = t.source
++        settingsWindow.syncHighlight()
++    }
++    function syncHighlight() {
++        if (settingsWindow.activeTabIndex < 0) {
++            navHighlight.visible = false
++            return
++        }
++        var it = tabsRepeater.itemAt(settingsWindow.activeTabIndex)
++        if (!it) { Qt.callLater(settingsWindow.syncHighlight); return }
++        navHighlight.visible = true
++        navHighlight.x = navRow.x + it.x - 5
++        navHighlight.width = it.width + 10
++        if (!settingsWindow.navReady)
++            Qt.callLater(function() { settingsWindow.navReady = true })
++    }
++    onActiveTabIndexChanged: Qt.callLater(settingsWindow.syncHighlight)
++    onWidthChanged: Qt.callLater(settingsWindow.syncHighlight)
++
++    background: Item {
++        anchors.fill: parent
++        Rectangle {
++            anchors.fill: parent
++            radius: Theme.currentTheme.appearance.windowRadius
++            gradient: Gradient {
++                GradientStop { position: 0.0; color: settingsWindow.darkMode ? "#202020" : "#F9FDFF" }
++                GradientStop { position: 0.45; color: settingsWindow.darkMode ? "#202020" : "#E7F6FD" }
++                GradientStop { position: 1.0; color: settingsWindow.darkMode ? "#202020" : "#DDF1FB" }
++            }
++        }
++        Canvas {
++            id: editorSky
++            anchors.fill: parent
++            property bool dark: settingsWindow.darkMode
++            onDarkChanged: requestPaint()
++            onWidthChanged: requestPaint()
++            onHeightChanged: requestPaint()
++            renderTarget: Canvas.Image
++            renderStrategy: Canvas.Cooperative
++            onPaint: {
++                var ctx = getContext("2d")
++                var w = width, h = height
++                ctx.clearRect(0, 0, w, h)
++                function glow(x, y, r, rgb, a) {
++                    var g = ctx.createRadialGradient(x, y, 0, x, y, r)
++                    g.addColorStop(0, "rgba(" + rgb + "," + a + ")")
++                    g.addColorStop(0.55, "rgba(" + rgb + "," + (a * 0.45) + ")")
++                    g.addColorStop(1, "rgba(" + rgb + ",0)")
++                    ctx.fillStyle = g
++                    ctx.fillRect(x - r, y - r, r * 2, r * 2)
++                }
++                if (!dark) {
++                    glow(w * 0.17, h * 0.12, w * 0.55, "138,222,248", 0.80)
++                    glow(w * 0.88, h * 0.02, w * 0.42, "122,208,242", 0.70)
++                    glow(w * 0.66, h * 0.84, w * 0.50, "176,220,250", 0.55)
++                    glow(w * 0.05, h * 0.86, w * 0.38, "255,255,255", 0.95)
++                    glow(w * 0.52, h * 0.26, w * 0.30, "255,255,255", 0.55)
++                }
++            }
++            Component.onCompleted: requestPaint()
++        }
++    }
++
++    Item {
++        id: stage
++        anchors.fill: parent
++
++    Dialog {
++        id: saveTipDialog
++        implicitWidth: Math.min(
++            Math.max(Utils.dialogMinimumWidth, Math.min(implicitContentWidth + 48, Utils.dialogMaximumWidth)),
++            Math.max(0, (Overlay.overlay ? Overlay.overlay.width : settingsWindow.width) - 16)
++        )
++        implicitHeight: Math.min(
++            implicitContentHeight + topPadding + bottomPadding + (footer ? footer.implicitHeight : 0),
++            Math.max(0, (Overlay.overlay ? Overlay.overlay.height : settingsWindow.height) - 16)
++        )
++        title: qsTr("Save changes to the timetable")
++        modal: true
++        Text {
++            Layout.fillWidth: true
++            text: qsTr("Do you want to save the changes to \"%1\"?").arg(AppCentral.scheduleEditor.filename)
++        }
++        standardButtons: Dialog.Save | Dialog.Discard | Dialog.Cancel
++
++        onAccepted: {
++            let result = AppCentral.scheduleManager.save()
++            if (result) {
++                AppCentral.scheduleEditor.markSaved()
++                WindowManager.closeEditor()
++            } else {
++                floatLayer.createInfoBar({
++                    title: qsTr("Save Failed"),
++                    severity: Severity.Error,
++                    text: qsTr("Failed to save schedule, see log for details")
++                })
++            }
++        }
++        onDiscarded: {
++            AppCentral.scheduleManager.reload()
++            WindowManager.closeEditor()
++        }
++        onRejected: {
++            close()
++        }
++    }
++
++
++
++        // resources (InfoBar component / scheduleEditor connections / watermark)
+     Component {
+         id: saveHint
+         InfoBar {
+@@ -200,4 +279,198 @@
+     Watermark {
+         anchors.centerIn: parent
+     }
++
++        NumberAnimation { id: pageFade; target: null; property: "opacity"; from: 0; to: 1; duration: 200; easing.type: Easing.OutCubic }
++
++        Item {
++            id: topBar
++            x: 0
++            y: 0
++            width: parent.width
++            height: 88
++            z: 5
++
++            Rectangle {
++                id: navShadow
++                x: navShell.x
++                y: navShell.y + 7
++                width: navShell.width
++                height: navShell.height
++                radius: height / 2
++                color: settingsWindow.darkMode ? "#44000000" : "#222A86A8"
++            }
++            Rectangle {
++                id: navShell
++                x: (parent.width - width) / 2
++                y: (parent.height - height) / 2
++                width: navRow.implicitWidth + 20
++                height: 54
++                radius: height / 2
++                color: settingsWindow.glassFill
++                border.width: 1
++                border.color: settingsWindow.glassBorder
++
++                Rectangle {
++                    id: navHighlight
++                    y: (navShell.height - height) / 2
++                    height: 52
++                    radius: 26
++                    visible: false
++                    color: settingsWindow.activeFill
++                    border.width: 1
++                    border.color: settingsWindow.activeBorder
++                    opacity: 0.98
++                    Behavior on x { enabled: settingsWindow.navReady; NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
++                    Behavior on width { enabled: settingsWindow.navReady; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
++                }
++
++                Row {
++                    id: navRow
++                    anchors.centerIn: parent
++                    spacing: 10
++                    height: 46
++
++                    Repeater {
++                        id: tabsRepeater
++                        model: settingsWindow.tabs
++                        delegate: Rectangle {
++                            id: tabItem
++                            property bool isActive: settingsWindow.pageKey === modelData.key
++                            width: tabLabel.implicitWidth + 40
++                            height: navRow.height
++                            color: "transparent"
++                            scale: tabMouse.pressed ? 0.92 : 1.0
++                            Behavior on scale {
++                                NumberAnimation {
++                                    duration: tabMouse.pressed ? 90 : 440
++                                    easing.type: tabMouse.pressed ? Easing.OutCubic : Easing.OutElastic
++                                    easing.amplitude: 0.9
++                                    easing.period: 0.5
++                                }
++                            }
++                            Rectangle {
++                                anchors.fill: parent
++                                radius: height / 2
++                                color: tabHover.hovered && !tabItem.isActive ? settingsWindow.hoverFill : "transparent"
++                                Behavior on color { ColorAnimation { duration: 140 } }
++                            }
++                            Text {
++                                id: tabLabel
++                                anchors.centerIn: parent
++                                text: modelData.title
++                                color: tabItem.isActive ? settingsWindow.accentInk : settingsWindow.ink
++                                font.pixelSize: 15
++                                font.weight: tabItem.isActive ? Font.DemiBold : Font.Medium
++                                renderType: Text.NativeRendering
++                                Behavior on color { ColorAnimation { duration: 180 } }
++                            }
++                            HoverHandler { id: tabHover }
++                            MouseArea {
++                                id: tabMouse
++                                anchors.fill: parent
++                                hoverEnabled: true
++                                cursorShape: Qt.PointingHandCursor
++                                onClicked: settingsWindow.selectTab(index)
++                            }
++                            Component.onCompleted: Qt.callLater(settingsWindow.syncHighlight)
++                        }
++                    }
++                }
++            }
++
++            // document name (left of pill, subtle)
++            Text {
++                anchors.left: parent.left
++                anchors.leftMargin: 30
++                anchors.verticalCenter: parent.verticalCenter
++                width: Math.min(300, parent.width * 0.25)
++                text: AppCentral.scheduleEditor.filename
++                color: settingsWindow.inkSoft
++                font.pixelSize: 13
++                elide: Text.ElideMiddle
++                renderType: Text.NativeRendering
++            }
++        }
++
++        Rectangle {
++            id: contentShadow
++            anchors.fill: contentCard
++            anchors.topMargin: 16
++            anchors.bottomMargin: -4
++            radius: contentCard.radius
++            color: settingsWindow.darkMode ? "#66000000" : "#33126B92"
++            opacity: 0.55
++            layer.enabled: true
++            layer.effect: FastBlur { radius: 26; transparentBorder: true }
++            z: 1
++        }
++
++        Rectangle {
++            id: contentCard
++            x: 28
++            y: topBar.height + 2
++            width: stage.width - 56
++            height: stage.height - y - 24
++            radius: 28
++            color: settingsWindow.darkMode ? Qt.rgba(1, 1, 1, 0.0512) : Qt.rgba(1, 1, 1, 0.46)
++            border.width: 1
++            border.color: settingsWindow.darkMode ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.90)
++            clip: true
++            z: 2
++
++            Rectangle {
++                visible: !settingsWindow.darkMode
++                anchors.left: parent.left
++                anchors.right: parent.right
++                anchors.top: parent.top
++                height: 120
++                radius: parent.radius
++                gradient: Gradient {
++                    GradientStop { position: 0.0; color: Qt.rgba(1,1,1,0.60) }
++                    GradientStop { position: 1.0; color: Qt.rgba(1,1,1,0.0) }
++                }
++            }
++
++            Loader {
++                id: pageLoader
++                anchors.fill: parent
++                asynchronous: false
++                onLoaded: {
++                    if (item) {
++                        item.width = Qt.binding(function() { return pageLoader.width })
++                        item.height = Qt.binding(function() { return pageLoader.height })
++                        item.opacity = 0
++                        item.scale = 1.0
++                        pageFade.target = item
++                        pageFade.restart()
++                        fadeGuard.restart()
++                        closeGuard.restart()
++                    }
++                }
++            }
++        }
++
++        Timer {
++            id: fadeGuard
++            interval: 650
++            repeat: false
++            onTriggered: {
++                if (pageLoader.item) {
++                    pageLoader.item.opacity = 1
++                    pageLoader.item.scale = 1.0
++                }
++            }
++        }
++        Timer {
++            id: closeGuard
++            interval: 1400
++            repeat: false
++            onTriggered: {}
++        }
++    }
++
++    Component.onCompleted: {
++        pageLoader.setSource(settingsWindow.tabs[0].source, {})
++        Qt.callLater(settingsWindow.syncHighlight)
++    }
+ }
