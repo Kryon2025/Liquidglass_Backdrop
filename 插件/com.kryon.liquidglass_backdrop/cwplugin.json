@@ -6,5 +6,7 @@
   "entry": "main.py",
   "author": "Kryon",
   "description": "Beta · 液态玻璃主题全家桶：实时抓屏折射背景（仅抓屏瞬间排除自身，截图热键/工具时自动暂停抓屏回退为壁纸折射，截图仍可见）、清透低白纱着色器、无回弹页面切换、内置主题与官网风设置窗口/插件广场补丁及智能状态检测。",
-  "icon": "icon.png"
+  "icon": "icon.png",
+  "url": "https://github.com/Kryon2025/Liquidglass_Backdrop",
+  "readme": "README.md"
 }
