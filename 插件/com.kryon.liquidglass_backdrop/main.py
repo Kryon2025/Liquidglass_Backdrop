@@ -333,6 +333,9 @@ HOST_FILES = (
     ("更新日志", "WhatsNew.qml", Path("src") / "qml" / "ClassWidgets" / "Windows" / "WhatsNew.qml"),
     ("首页颜色模式", "Home.qml", Path("src") / "qml" / "ClassWidgets" / "pages" / "settings" / "Home.qml"),
     ("通用颜色模式", "GeneralIndex.qml", Path("src") / "qml" / "ClassWidgets" / "pages" / "settings" / "General" / "Index.qml"),
+    ("按钮（RinUI）", "Button.qml", Path("RinUI") / "components" / "BasicInput" / "Button.qml"),
+    ("圆角按钮（RinUI）", "RoundButton.qml", Path("RinUI") / "components" / "BasicInput" / "RoundButton.qml"),
+    ("工具按钮（RinUI）", "ToolButton.qml", Path("RinUI") / "components" / "BasicInput" / "ToolButton.qml"),
 )
 _PATCH_VERSION_RE = re.compile(rb"@liquidglass-(?:host|settings)-patch\s+(\S+)")
 
@@ -404,6 +407,49 @@ class Integrator:
     def _source_path(self, filename: str) -> Path:
         return PLUGIN_DIR / "host_patch" / filename
 
+    # ---- 开源液态玻璃材质模块（shayann07/liquidglass · Apache-2.0）----
+    def _glass_module_source(self) -> Path:
+        return PLUGIN_DIR / "host_patch" / "LiquidGlass"
+
+    def _glass_module_target(self) -> Path:
+        return self.root / "src" / "qml" / "ClassWidgets" / "Windows" / "LiquidGlass"
+
+    def _module_state(self) -> list:
+        src = self._glass_module_source()
+        if not src.is_dir():
+            return ["missing_bundle"]
+        dst = self._glass_module_target()
+        missing = []
+        for item in sorted(src.rglob("*")):
+            if not item.is_file():
+                continue
+            rel = str(item.relative_to(src)).replace("\\", "/")
+            out = dst / item.relative_to(src)
+            try:
+                if out.exists() and _sha_norm(out.read_bytes()) == _sha_norm(item.read_bytes()):
+                    continue
+            except Exception:
+                pass
+            missing.append(rel)
+        return missing
+
+    def _install_glass_module(self) -> None:
+        src = self._glass_module_source()
+        dst = self._glass_module_target()
+        dst.mkdir(parents=True, exist_ok=True)
+        for item in sorted(src.rglob("*")):
+            if item.is_file():
+                out = dst / item.relative_to(src)
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_bytes(item.read_bytes())
+
+    def _remove_glass_module(self) -> bool:
+        dst = self._glass_module_target()
+        if dst.is_dir() and (dst / "SOURCE.txt").exists():
+            shutil.rmtree(dst, ignore_errors=True)
+            return True
+        return False
+
     @staticmethod
     def _looks_official(data: bytes, filename: str = "") -> bool:
         s = data.replace(b"\r\n", b"\n")
@@ -423,6 +469,9 @@ class Integrator:
             return b"FluentPage" in s and b"contentHeader" in s and b"CWThemeManager" in s and b"Color mode" in s
         if filename == "GeneralIndex.qml":
             return b"FluentPage" in s and b"SettingCard" in s and b'App Theme' in s and b"Theme.setTheme" in s
+        if filename in ("Button.qml", "RoundButton.qml", "ToolButton.qml"):
+            # 官方 RinUI 按钮组件（未被其它插件改过）
+            return b"import QtQuick 2.15" in s and b"import RinUI" not in s and b"@liquidglass-host-patch" not in s and b"Button {" in s
         return (b"FluentWindow" in s and b"navigationItems:" in s
                 and (b'PathManager.qml("pages/settings/' in s
                      or b'PathManager.qml("pages/plaza/' in s))
@@ -460,6 +509,7 @@ class Integrator:
     def patch_status(self) -> dict:
         files = [self._file_status(label, filename, rel) for label, filename, rel in HOST_FILES]
         statuses = [f["file_status"] for f in files]
+        module_missing = self._module_state()
         detail = " · ".join("%s：%s" % (f["label"], f["text"]) for f in files)
         info = {"version": PATCH_VERSION, "files": files, "path": files[0]["path"]}
         any_source = all(self._source_path(fn).exists() for _, fn, _ in HOST_FILES)
@@ -486,12 +536,14 @@ class Integrator:
                         detail=detail + "（请确认插件安装在 CW2 的 data/plugins 下）",
                         can_apply=False, can_restore=can_restore, backup_available=backup_available)
             return info
-        if all(s == "applied" for s in statuses):
+        if all(s == "applied" for s in statuses) and not module_missing:
             status = "applied"
             if self._applied_this_session:
                 label = "已应用 v%s（等待重启生效）" % PATCH_VERSION
             else:
                 label = "已应用 v%s（生效中）" % PATCH_VERSION
+        elif all(s == "applied" for s in statuses) and module_missing:
+            status, label = "outdated", "液态玻璃材质文件待更新"
         elif all(s == "not_applied" for s in statuses):
             status, label = "not_applied", "未应用（官方原版）"
         elif any(s in ("missing_bundle", "missing_file", "error") for s in statuses):
@@ -518,6 +570,9 @@ class Integrator:
                 if not (self.root / rel).exists():
                     self._message = "应用失败：找不到 " + str(self.root / rel)
                     return False
+            if not self._glass_module_source().is_dir():
+                self._message = "应用失败：插件缺少 host_patch/LiquidGlass 液态玻璃材质模块。"
+                return False
             changed = []
             self.backup_dir.mkdir(parents=True, exist_ok=True)
             for label, filename, rel in HOST_FILES:
@@ -535,6 +590,10 @@ class Integrator:
                 (self.backup_dir / ("%s.%s.bak" % (filename, stamp))).write_bytes(cur)
                 target.write_bytes(src_data)
                 changed.append(label)
+            module_missing = self._module_state()
+            if module_missing and module_missing != ["missing_bundle"]:
+                self._install_glass_module()
+                changed.append("液态玻璃材质")
             if changed:
                 self._applied_this_session = True
                 self._message = ("官网风补丁已应用（v%s，更新：%s）。请重启 Class Widgets 2 后生效。"
@@ -568,10 +627,15 @@ class Integrator:
                 if _sha_norm(cur) != _sha_norm(data):
                     target.write_bytes(data)
                     restored.append(label)
-            if restored:
+            removed = self._remove_glass_module()
+            if restored or removed:
                 self._applied_this_session = True
-                self._message = ("已恢复官方原版（%s）。请重启 Class Widgets 2 后生效。"
-                                 % "、".join(restored))
+                parts = []
+                if restored:
+                    parts.append("已恢复官方原版（%s）" % "、".join(restored))
+                if removed:
+                    parts.append("已移除液态玻璃透明材质模块")
+                self._message = "。".join(parts) + "。请重启 Class Widgets 2 后生效。"
                 return True
             if missing_backup:
                 self._message = "恢复失败：缺少官方原版备份（%s）。" % "、".join(missing_backup)

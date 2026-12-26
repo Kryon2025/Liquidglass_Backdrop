@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import Qt5Compat.GraphicalEffects
 import RinUI
 import ClassWidgets.Components
+import "LiquidGlass"
 import Qt.labs.settings as QtSettings
 
 
@@ -30,11 +31,31 @@ FluentWindowBase {
     property bool navReady: false
     property bool notHint: false
     property bool hintVisible: false
-    // 顶部导航：按住约 200ms 拖动高亮块（与设置窗口 / 插件广场一致）
+    // ---- 官网同款液态玻璃 Pill：按压光晕 + 拖动整体位移/各向异性形变 ----
+    property bool navPressed: false
+    property bool navPillDragging: false
+    property bool navDragMoved: false
+    property real navPressGlobalX: 0
+    property real navPressGlobalY: 0
+    property real navTranslateX: 0
+    property real navTranslateY: 0
+    property real navScaleX: 1
+    property real navScaleY: 1
+    property int navHoverIndex: -1
+    property bool navSuppressClick: false
+    // 按住拖动「框选框」沿标签滑动，松手选中该项
+    property bool navLongPressReady: false
+    property int navPressIndex: -1
     property bool navDragActive: false
+    property real navDragX: 0
     property int navDragIndex: 0
-    property bool navDragSuppressClick: false
-    property real navPressX: 0
+    readonly property real navDragStretch: 0.035
+    readonly property real navPressScale: 1.02
+    Behavior on navTranslateX { enabled: !navPillDragging; NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 1.25 } }
+    Behavior on navTranslateY { enabled: !navPillDragging; NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 1.25 } }
+    Behavior on navScaleX { enabled: !navPillDragging; NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 1.25 } }
+    Behavior on navScaleY { enabled: !navPillDragging; NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 1.25 } }
+
 
     onClosing: function(event) {
         event.accepted = false
@@ -151,57 +172,127 @@ FluentWindowBase {
         var it = tabsRepeater.itemAt(settingsWindow.activeTabIndex)
         if (!it) { Qt.callLater(settingsWindow.syncHighlight); return }
         navHighlight.visible = true
-        navHighlight.x = navRow.x + it.x - 5
-        navHighlight.width = it.width + 10
+        navHighlight.x = navRow.x + it.x - 9
+        navHighlight.width = it.width + 18
         if (!settingsWindow.navReady)
             Qt.callLater(function() { settingsWindow.navReady = true })
     }
-    // ---- 顶部导航高亮拖拽：按住 200ms 放大并随指针移动，松手弹性吸附到最近项 ----
+    // ---- 官网同款 Pill 拖拽：位移最多 6px，沿拖动方向产生各向异性形变，松手弹性回弹 ----
+    function navIndexAt(px) {
+        var x = px - navRow.x
+        for (var i = 0; i < tabsRepeater.count; i++) {
+            var it = tabsRepeater.itemAt(i)
+            if (it && x >= it.x && x <= it.x + it.width) return i
+        }
+        return -1
+    }
     function navEntryCenterX(entryIndex) {
         var it = tabsRepeater.itemAt(entryIndex)
-        if (it) return it.mapToItem(navShell, it.width / 2, it.height / 2).x
+        if (it) return it.mapToItem(navGlass, it.width / 2, it.height / 2).x
         return 0
     }
     function nearestNavEntryX(pointerX) {
         var best = 0
         var bestDistance = 1e9
-        for (var i = 0; i < settingsWindow.tabs.length; i++) {
-            var distance = Math.abs(settingsWindow.navEntryCenterX(i) - pointerX)
+        for (var i = 0; i < tabsRepeater.count; i++) {
+            var distance = Math.abs(navEntryCenterX(i) - pointerX)
             if (distance < bestDistance) { bestDistance = distance; best = i }
         }
         return best
     }
-    function beginNavDrag(pointerX) {
-        settingsWindow.navDragActive = true
-        settingsWindow.navDragSuppressClick = false
-        settingsWindow.updateNavDrag(pointerX)
+    function navPointerScene(mx, my) {
+        return navPillMouse.mapToItem(topBar, mx, my)
     }
-    function updateNavDrag(pointerX) {
-        if (!settingsWindow.navDragActive) return
-        var first = settingsWindow.navEntryCenterX(0)
-        var last = settingsWindow.navEntryCenterX(settingsWindow.tabs.length - 1)
-        var clamped = Math.max(first, Math.min(last, pointerX))
-        var idx = settingsWindow.nearestNavEntryX(clamped)
-        var it = tabsRepeater.itemAt(idx)
-        settingsWindow.navDragIndex = idx
-        navHighlight.visible = true
-        navHighlight.height = 52
-        navHighlight.width = (it ? it.width : 80) + 10
-        navHighlight.x = clamped - navHighlight.width / 2
+    function beginNavPill(mx, my) {
+        settingsWindow.navPressed = true
+        settingsWindow.navPillDragging = false
+        settingsWindow.navDragMoved = false
+        settingsWindow.navLongPressReady = false
+        settingsWindow.navDragActive = false
+        settingsWindow.navSuppressClick = false
+        navLongPressTimer.restart()
+        var p = settingsWindow.navPointerScene(mx, my)
+        settingsWindow.navPressGlobalX = p.x
+        settingsWindow.navPressGlobalY = p.y
+        settingsWindow.navTranslateX = 0
+        settingsWindow.navTranslateY = 0
+        settingsWindow.navScaleX = settingsWindow.navPressScale
+        settingsWindow.navScaleY = settingsWindow.navPressScale
+        settingsWindow.navPressIndex = settingsWindow.navIndexAt(mx)
+        settingsWindow.navHoverIndex = settingsWindow.navPressIndex
     }
-    function endNavDrag() {
-        if (!settingsWindow.navDragActive) return
+    function updateNavPill(mx, my) {
+        if (!settingsWindow.navPressed) return
+        if (!settingsWindow.navLongPressReady) return
+        var p = settingsWindow.navPointerScene(mx, my)
+        var dx = p.x - settingsWindow.navPressGlobalX
+        var dy = p.y - settingsWindow.navPressGlobalY
+        if (dx * dx + dy * dy > 64) {
+            if (!settingsWindow.navPillDragging) settingsWindow.navPillDragging = true
+            settingsWindow.navDragMoved = true
+        }
+        if (settingsWindow.navDragMoved) {
+            var ax = Math.abs(dx)
+            var ay = Math.abs(dy)
+            settingsWindow.navTranslateX = Math.sign(dx) * 6 * (1 - 1 / (1 + ax / 80))
+            settingsWindow.navTranslateY = Math.sign(dy) * 6 * (1 - 1 / (1 + ay / 80))
+            settingsWindow.navScaleX = 1 + settingsWindow.navDragStretch / (1 + ay / 120)
+            settingsWindow.navScaleY = 1 + settingsWindow.navDragStretch / (1 + ax / 120)
+            // 框选框跟随指针在标签间滑动，松手吸附到最近项
+            var first = settingsWindow.navEntryCenterX(0)
+            var last = settingsWindow.navEntryCenterX(settingsWindow.tabs.length - 1)
+            var clamped = Math.max(first, Math.min(last, mx))
+            var idx = settingsWindow.nearestNavEntryX(clamped)
+            var it = tabsRepeater.itemAt(idx)
+            settingsWindow.navDragActive = true
+            settingsWindow.navDragIndex = idx
+            settingsWindow.navDragX = clamped
+            settingsWindow.navHoverIndex = idx
+            navHighlight.visible = true
+            navHighlight.width = (it ? it.width : 80) + 18
+            navHighlight.height = 56
+            navHighlight.x = clamped - navHighlight.width / 2
+        }
+    }
+    function releaseNavPill(mx, my) {
+        if (!settingsWindow.navPressed) return
+        navLongPressTimer.stop()
+        var wasDrag = settingsWindow.navDragMoved
+        var idx = settingsWindow.navIndexAt(mx)
         var target = settingsWindow.navDragIndex
+        settingsWindow.navPressed = false
+        settingsWindow.navPillDragging = false
+        settingsWindow.navLongPressReady = false
         settingsWindow.navDragActive = false
-        settingsWindow.navDragSuppressClick = true
-        navSuppressTimer.restart()
-        navHighlight.height = 52
-        settingsWindow.selectTab(target)
-        settingsWindow.syncHighlight()
+        settingsWindow.navTranslateX = 0
+        settingsWindow.navTranslateY = 0
+        settingsWindow.navScaleX = 1
+        settingsWindow.navScaleY = 1
+        settingsWindow.navDragMoved = false
+        settingsWindow.navHoverIndex = idx
+        if (wasDrag) {
+            settingsWindow.navSuppressClick = true
+            navSuppressTimer.restart()
+            if (target >= 0) settingsWindow.selectTab(target, true)
+            settingsWindow.syncHighlight()
+            return
+        }
+        var clicked = settingsWindow.navPressIndex >= 0 ? settingsWindow.navPressIndex : idx
+        if (clicked >= 0) settingsWindow.selectTab(clicked)
     }
-    function cancelNavDrag() {
+    function cancelNavPill() {
+        navLongPressTimer.stop()
+        if (!settingsWindow.navPressed) return
+        settingsWindow.navPressed = false
+        settingsWindow.navPillDragging = false
+        settingsWindow.navLongPressReady = false
+        settingsWindow.navDragMoved = false
         settingsWindow.navDragActive = false
-        settingsWindow.navDragSuppressClick = true
+        settingsWindow.navTranslateX = 0
+        settingsWindow.navTranslateY = 0
+        settingsWindow.navScaleX = 1
+        settingsWindow.navScaleY = 1
+        settingsWindow.navSuppressClick = true
         navSuppressTimer.restart()
         settingsWindow.syncHighlight()
     }
@@ -209,6 +300,7 @@ FluentWindowBase {
     onWidthChanged: Qt.callLater(settingsWindow.syncHighlight)
 
     background: Item {
+        id: windowBackdrop
         anchors.fill: parent
         Rectangle {
             anchors.fill: parent
@@ -355,7 +447,8 @@ FluentWindowBase {
     }
 
         NumberAnimation { id: pageFade; target: null; property: "opacity"; from: 0; to: 1; duration: 200; easing.type: Easing.OutCubic }
-        Timer { id: navSuppressTimer; interval: 350; repeat: false; onTriggered: settingsWindow.navDragSuppressClick = false }
+        Timer { id: navLongPressTimer; interval: 200; repeat: false; onTriggered: settingsWindow.navLongPressReady = true }
+        Timer { id: navSuppressTimer; interval: 350; repeat: false; onTriggered: settingsWindow.navSuppressClick = false }
 
         Item {
             id: topBar
@@ -365,137 +458,112 @@ FluentWindowBase {
             height: 88
             z: 5
 
-            Rectangle {
-                id: navShadow
-                x: navShell.x
-                y: navShell.y + 7
-                width: navShell.width
-                height: navShell.height
-                radius: height / 2
-                color: settingsWindow.glassDarkMode ? "#44000000" : (settingsWindow.glassLightMode ? "#222A86A8" : (settingsWindow.darkMode ? "#44000000" : "#22000000"))
-            }
-            Rectangle {
+            Item {
                 id: navShell
                 x: (parent.width - width) / 2
                 y: (parent.height - height) / 2
                 width: navRow.implicitWidth + 20
-                height: 54
-                radius: height / 2
-                color: settingsWindow.glassFill
-                border.width: 1
-                border.color: settingsWindow.glassBorder
+                height: 60
+                transform: [
+                    Scale { xScale: settingsWindow.navScaleX; yScale: settingsWindow.navScaleY; origin.x: navShell.width / 2; origin.y: navShell.height / 2 },
+                    Translate { x: settingsWindow.navTranslateX; y: settingsWindow.navTranslateY }
+                ]
 
-                Rectangle {
-                    id: navHighlight
-                    y: (navShell.height - height) / 2
-                    height: 52
-                    radius: 26
-                    visible: false
-                    color: settingsWindow.activeFill
-                    border.width: 1
-                    border.color: settingsWindow.activeBorder
-                    opacity: 0.98
-                    scale: settingsWindow.navDragActive ? 1.12 : 1.0
-                    Behavior on scale {
-                        NumberAnimation {
-                            duration: settingsWindow.navDragActive ? 200 : 460
-                            easing.type: settingsWindow.navDragActive ? Easing.OutCubic : Easing.OutElastic
-                            easing.amplitude: 0.9
-                            easing.period: 0.5
+                // 现成的开源液态玻璃材质：shayann07/liquidglass 的 Qt Quick 移植（Apache-2.0）
+                // GlassSurface 实时折射其后的窗口背景，不再手绘任何鼠标光晕。
+                GlassSurface {
+                    id: navGlass
+                    anchors.fill: parent
+                    backdrop: windowBackdrop
+                    radius: height / 2
+                    dark: settingsWindow.darkMode
+                    tintAmount: settingsWindow.darkMode ? 24 : 52
+                    materialize: 1
+                    light: Qt.point(0, -1)
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: height / 2
+                        color: "transparent"
+                        border.width: 1
+                        border.color: settingsWindow.glassBorder
+                        z: 3
+                    }
+
+                    Rectangle {
+                        id: navHighlight
+                        y: (navGlass.height - height) / 2
+                        height: 56
+                        radius: 28
+                        visible: false
+                        color: settingsWindow.darkMode && !settingsWindow.glassDarkMode ? Qt.rgba(1, 1, 1, 0.135) : settingsWindow.activeFill
+                        border.width: 1
+                        border.color: settingsWindow.darkMode && !settingsWindow.glassDarkMode ? Qt.rgba(1, 1, 1, 0.22) : settingsWindow.activeBorder
+                        opacity: 0.98
+                        z: 4
+                        Behavior on x { enabled: settingsWindow.navReady && !settingsWindow.navDragActive; NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
+                        Behavior on width { enabled: settingsWindow.navReady && !settingsWindow.navDragActive; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+                    }
+
+                    Row {
+                        id: navRow
+                        anchors.centerIn: parent
+                        spacing: 10
+                        height: 52
+                        z: 5
+
+                        Repeater {
+                            id: tabsRepeater
+                            model: settingsWindow.tabs
+                            delegate: Rectangle {
+                                id: tabItem
+                        property bool isActive: settingsWindow.pageKey === modelData.key
+                        property bool hovered: settingsWindow.navHoverIndex === index
+                        width: tabLabel.implicitWidth + 40
+                                height: navRow.height
+                                color: "transparent"
+                        Text {
+                            id: tabLabel
+                            anchors.centerIn: parent
+                            text: modelData.title
+                            color: tabItem.isActive ? settingsWindow.accentInk : settingsWindow.ink
+                            font.pixelSize: 15
+                            font.weight: tabItem.isActive ? Font.DemiBold : Font.Medium
+                            renderType: Text.NativeRendering
+                            Behavior on color { ColorAnimation { duration: 180 } }
+                        }
+                                Component.onCompleted: Qt.callLater(settingsWindow.syncHighlight)
+                            }
                         }
                     }
-                    Behavior on x { enabled: settingsWindow.navReady && !settingsWindow.navDragActive; NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
-                    Behavior on width { enabled: settingsWindow.navReady; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
-                }
 
-                Row {
-                    id: navRow
-                    anchors.centerIn: parent
-                    spacing: 10
-                    height: 46
-
-                    Repeater {
-                        id: tabsRepeater
-                        model: settingsWindow.tabs
-                        delegate: Rectangle {
-                            id: tabItem
-                            property bool isActive: settingsWindow.pageKey === modelData.key
-                            property bool dragPassed: settingsWindow.navDragActive && settingsWindow.navDragIndex === index
-                            width: tabLabel.implicitWidth + 40
-                            height: navRow.height
-                            color: "transparent"
-                            scale: tabMouse.pressed && !settingsWindow.navDragActive ? 0.92 : 1.0
-                            Behavior on scale {
-                                NumberAnimation {
-                                    duration: tabMouse.pressed ? 90 : 440
-                                    easing.type: tabMouse.pressed ? Easing.OutCubic : Easing.OutElastic
-                                    easing.amplitude: 0.9
-                                    easing.period: 0.5
-                                }
+                    MouseArea {
+                        id: navPillMouse
+                        anchors.fill: parent
+                        z: 20
+                        hoverEnabled: true
+                        acceptedButtons: Qt.LeftButton
+                        cursorShape: Qt.PointingHandCursor
+                        preventStealing: true
+                        onPressed: (mouse) => settingsWindow.beginNavPill(mouse.x, mouse.y)
+                        onPositionChanged: (mouse) => {
+                            if (settingsWindow.navPressed) settingsWindow.updateNavPill(mouse.x, mouse.y)
+                            else settingsWindow.navHoverIndex = settingsWindow.navIndexAt(mouse.x)
+                        }
+                        onReleased: (mouse) => settingsWindow.releaseNavPill(mouse.x, mouse.y)
+                        onCanceled: settingsWindow.cancelNavPill()
+                        onExited: {
+                            if (!settingsWindow.navPressed) settingsWindow.navHoverIndex = -1
+                        }
+                        onClicked: {
+                            if (settingsWindow.navSuppressClick) {
+                                settingsWindow.navSuppressClick = false
+                                return
                             }
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: height / 2
-                                color: tabHover.hovered && !tabItem.isActive && !settingsWindow.navDragActive ? settingsWindow.hoverFill : "transparent"
-                                Behavior on color { ColorAnimation { duration: 140 } }
-                            }
-                            Text {
-                                id: tabLabel
-                                anchors.centerIn: parent
-                                text: modelData.title
-                                color: (tabItem.isActive || tabItem.dragPassed) ? settingsWindow.accentInk : settingsWindow.ink
-                                font.pixelSize: 15
-                                font.weight: (tabItem.isActive || tabItem.dragPassed) ? Font.DemiBold : Font.Medium
-                                renderType: Text.NativeRendering
-                                Behavior on color { ColorAnimation { duration: 180 } }
-                            }
-                            HoverHandler { id: tabHover }
-                            Timer {
-                                id: navLongPress
-                                interval: 200
-                                repeat: false
-                                onTriggered: settingsWindow.beginNavDrag(settingsWindow.navPressX)
-                            }
-                            MouseArea {
-                                id: tabMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                preventStealing: true
-                                onPressed: (mouse) => {
-                                    var p = mapToItem(navShell, mouse.x, mouse.y)
-                                    settingsWindow.navPressX = p.x
-                                    navLongPress.restart()
-                                }
-                                onReleased: {
-                                    navLongPress.stop()
-                                    if (settingsWindow.navDragActive) settingsWindow.endNavDrag()
-                                }
-                                onCanceled: {
-                                    navLongPress.stop()
-                                    if (settingsWindow.navDragActive) settingsWindow.cancelNavDrag()
-                                }
-                                onPositionChanged: (mouse) => {
-                                    if (navLongPress.running || settingsWindow.navDragActive) {
-                                        var p = mapToItem(navShell, mouse.x, mouse.y)
-                                        settingsWindow.navPressX = p.x
-                                        if (settingsWindow.navDragActive) settingsWindow.updateNavDrag(p.x)
-                                    }
-                                }
-                                onClicked: {
-                                    if (settingsWindow.navDragSuppressClick) {
-                                        settingsWindow.navDragSuppressClick = false
-                                        return
-                                    }
-                                    settingsWindow.selectTab(index)
-                                }
-                            }
-                            Component.onCompleted: Qt.callLater(settingsWindow.syncHighlight)
                         }
                     }
                 }
             }
-
             // document name (left of pill, subtle)
             Text {
                 anchors.left: parent.left

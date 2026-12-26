@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import RinUI
 import Qt5Compat.GraphicalEffects
 import ClassWidgets.Components
+import "LiquidGlass"
 import Qt.labs.settings as QtSettings
 
 
@@ -93,14 +94,33 @@ FluentWindowBase {
     property string pageSource: tabs[0].source
     property var currentPageItem: null
     property var history: []
-    // ---- 顶部导航的「按住拖动高亮块」状态（仿深清电脑端） ----
-    property bool navDragActive: false
-    // 首次打开时禁用初始高亮动画，避免从 x=0 滑入造成左右晃动
+    // ---- 官网同款液态玻璃 Pill：按压光晕 + 拖动整体位移/各向异性形变 ----
+    // 首次打开时不要从 x=0 滑到当前项，禁用初始高亮动画，避免开窗左右晃动
     property bool navReady: false
+    property bool navPressed: false
+    property bool navPillDragging: false
+    property bool navDragMoved: false
+    property real navPressGlobalX: 0
+    property real navPressGlobalY: 0
+    property real navTranslateX: 0
+    property real navTranslateY: 0
+    property real navScaleX: 1
+    property real navScaleY: 1
+    property int navHoverIndex: -1
+    property bool navSuppressClick: false
+    // 按住拖动「框选框」沿标签滑动，松手选中该项
+    property bool navLongPressReady: false
+    property int navPressIndex: -1
+    property bool navDragActive: false
     property real navDragX: 0
     property int navDragIndex: 0
-    property bool navDragSuppressClick: false
-    property real navPressX: 0
+    readonly property real navDragStretch: 0.035
+    readonly property real navPressScale: 1.02
+    Behavior on navTranslateX { enabled: !navPillDragging; NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 1.25 } }
+    Behavior on navTranslateY { enabled: !navPillDragging; NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 1.25 } }
+    Behavior on navScaleX { enabled: !navPillDragging; NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 1.25 } }
+    Behavior on navScaleY { enabled: !navPillDragging; NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 1.25 } }
+
     property int activeTabIndex: {
         for (var i = 0; i < tabs.length; i++) {
             if (tabs[i].key === pageKey) return i
@@ -177,59 +197,128 @@ FluentWindowBase {
         if (!it) { Qt.callLater(root.syncHighlight); return }
         navHighlight.visible = true
         // 高亮块比菜单项大一圈（宽 +10 / 高 +6）
-        navHighlight.x = navRow.x + it.x - 5
-        navHighlight.width = it.width + 10
+        navHighlight.x = navRow.x + it.x - 9
+        navHighlight.width = it.width + 18
         if (!root.navReady)
             Qt.callLater(function() { root.navReady = true })
     }
 
-    // ---- 导航高亮拖拽（横向）：按住 200ms 后高亮块放大随鼠标移动，松手吸附最近项 ----
+    // ---- 官网同款 Pill 拖拽：位移最多 6px，沿拖动方向产生各向异性形变，松手弹性回弹 ----
+    function navIndexAt(px) {
+        var x = px - navRow.x
+        for (var i = 0; i < tabsRepeater.count; i++) {
+            var it = tabsRepeater.itemAt(i)
+            if (it && x >= it.x && x <= it.x + it.width) return i
+        }
+        return -1
+    }
     function navEntryCenterX(entryIndex) {
         var it = tabsRepeater.itemAt(entryIndex)
-        if (it) return it.mapToItem(navShell, it.width / 2, it.height / 2).x
+        if (it) return it.mapToItem(navGlass, it.width / 2, it.height / 2).x
         return 0
     }
     function nearestNavEntryX(pointerX) {
         var best = 0
         var bestDistance = 1e9
-        for (var i = 0; i < root.tabs.length; i++) {
-            var distance = Math.abs(root.navEntryCenterX(i) - pointerX)
+        for (var i = 0; i < tabsRepeater.count; i++) {
+            var distance = Math.abs(navEntryCenterX(i) - pointerX)
             if (distance < bestDistance) { bestDistance = distance; best = i }
         }
         return best
     }
-    function beginNavDrag(pointerX) {
-        root.navDragActive = true
-        root.navDragSuppressClick = false
-        root.updateNavDrag(pointerX)
+    function navPointerScene(mx, my) {
+        return navPillMouse.mapToItem(topBar, mx, my)
     }
-    function updateNavDrag(pointerX) {
-        if (!root.navDragActive) return
-        var first = root.navEntryCenterX(0)
-        var last = root.navEntryCenterX(root.tabs.length - 1)
-        var clamped = Math.max(first, Math.min(last, pointerX))
-        var idx = root.nearestNavEntryX(clamped)
-        var it = tabsRepeater.itemAt(idx)
-        root.navDragIndex = idx
-        root.navDragX = clamped
-        navHighlight.visible = true
-        navHighlight.height = 52
-        navHighlight.width = (it ? it.width : 80) + 10
-        navHighlight.x = clamped - navHighlight.width / 2
+    function beginNavPill(mx, my) {
+        root.navPressed = true
+        root.navPillDragging = false
+        root.navDragMoved = false
+        root.navLongPressReady = false
+        root.navDragActive = false
+        root.navSuppressClick = false
+        navLongPressTimer.restart()
+        var p = root.navPointerScene(mx, my)
+        root.navPressGlobalX = p.x
+        root.navPressGlobalY = p.y
+        root.navTranslateX = 0
+        root.navTranslateY = 0
+        root.navScaleX = root.navPressScale
+        root.navScaleY = root.navPressScale
+        root.navPressIndex = root.navIndexAt(mx)
+        root.navHoverIndex = root.navPressIndex
     }
-    function endNavDrag() {
-        if (!root.navDragActive) return
+    function updateNavPill(mx, my) {
+        if (!root.navPressed) return
+        if (!root.navLongPressReady) return
+        var p = root.navPointerScene(mx, my)
+        var dx = p.x - root.navPressGlobalX
+        var dy = p.y - root.navPressGlobalY
+        if (dx * dx + dy * dy > 64) {
+            if (!root.navPillDragging) root.navPillDragging = true
+            root.navDragMoved = true
+        }
+        if (root.navDragMoved) {
+            var ax = Math.abs(dx)
+            var ay = Math.abs(dy)
+            root.navTranslateX = Math.sign(dx) * 6 * (1 - 1 / (1 + ax / 80))
+            root.navTranslateY = Math.sign(dy) * 6 * (1 - 1 / (1 + ay / 80))
+            root.navScaleX = 1 + root.navDragStretch / (1 + ay / 120)
+            root.navScaleY = 1 + root.navDragStretch / (1 + ax / 120)
+            // 框选框跟随指针在标签间滑动，松手吸附到最近项
+            var first = root.navEntryCenterX(0)
+            var last = root.navEntryCenterX(root.tabs.length - 1)
+            var clamped = Math.max(first, Math.min(last, mx))
+            var idx = root.nearestNavEntryX(clamped)
+            var it = tabsRepeater.itemAt(idx)
+            root.navDragActive = true
+            root.navDragIndex = idx
+            root.navDragX = clamped
+            root.navHoverIndex = idx
+            navHighlight.visible = true
+            navHighlight.width = (it ? it.width : 80) + 18
+            navHighlight.height = 56
+            navHighlight.x = clamped - navHighlight.width / 2
+        }
+    }
+    function releaseNavPill(mx, my) {
+        if (!root.navPressed) return
+        navLongPressTimer.stop()
+        var wasDrag = root.navDragMoved
+        var idx = root.navIndexAt(mx)
         var target = root.navDragIndex
+        root.navPressed = false
+        root.navPillDragging = false
+        root.navLongPressReady = false
         root.navDragActive = false
-        root.navDragSuppressClick = true
-        navSuppressTimer.restart()
-        navHighlight.height = 52
-        root.selectTab(target, true)
-        root.syncHighlight()
+        root.navTranslateX = 0
+        root.navTranslateY = 0
+        root.navScaleX = 1
+        root.navScaleY = 1
+        root.navDragMoved = false
+        root.navHoverIndex = idx
+        if (wasDrag) {
+            root.navSuppressClick = true
+            navSuppressTimer.restart()
+            if (target >= 0) root.selectTab(target, true)
+            root.syncHighlight()
+            return
+        }
+        var clicked = root.navPressIndex >= 0 ? root.navPressIndex : idx
+        if (clicked >= 0) root.selectTab(clicked)
     }
-    function cancelNavDrag() {
+    function cancelNavPill() {
+        navLongPressTimer.stop()
+        if (!root.navPressed) return
+        root.navPressed = false
+        root.navPillDragging = false
+        root.navLongPressReady = false
+        root.navDragMoved = false
         root.navDragActive = false
-        root.navDragSuppressClick = true
+        root.navTranslateX = 0
+        root.navTranslateY = 0
+        root.navScaleX = 1
+        root.navScaleY = 1
+        root.navSuppressClick = true
         navSuppressTimer.restart()
         root.syncHighlight()
     }
@@ -237,6 +326,7 @@ FluentWindowBase {
     onWidthChanged: Qt.callLater(root.syncHighlight)
 
     background: Item {
+        id: windowBackdrop
         anchors.fill: parent
         Rectangle {
             anchors.fill: parent
@@ -370,135 +460,107 @@ FluentWindowBase {
             height: 88
             z: 5
 
-            Rectangle {
-                id: navShadow
-                x: navShell.x
-                y: navShell.y + 7
-                width: navShell.width
-                height: navShell.height
-                radius: height / 2
-                color: root.glassDarkMode ? "#44000000" : (root.glassLightMode ? "#222A86A8" : (root.darkMode ? "#44000000" : "#22000000"))
-            }
-
-            Rectangle {
+            Item {
                 id: navShell
                 anchors.centerIn: parent
                 width: navRow.implicitWidth + 20
-                height: 54
-                radius: height / 2
-                color: root.glassFill
-                border.width: 1
-                border.color: root.glassBorder
+                height: 60
+                transform: [
+                    Scale { xScale: root.navScaleX; yScale: root.navScaleY; origin.x: navShell.width / 2; origin.y: navShell.height / 2 },
+                    Translate { x: root.navTranslateX; y: root.navTranslateY }
+                ]
 
-                Rectangle {
-                    id: navHighlight
-                    y: (navShell.height - height) / 2
-                    height: 52
-                    radius: 26
-                    visible: false
-                    color: root.activeFill
-                    border.width: 1
-                    border.color: root.activeBorder
-                    opacity: 0.98
-                    scale: root.navDragActive ? 1.12 : 1.0
-                    Behavior on scale {
-                        NumberAnimation {
-                            duration: root.navDragActive ? 200 : 460
-                            easing.type: root.navDragActive ? Easing.OutCubic : Easing.OutElastic
-                            easing.amplitude: 0.9
-                            easing.period: 0.5
+                // 现成的开源液态玻璃材质：shayann07/liquidglass 的 Qt Quick 移植（Apache-2.0）
+                // GlassSurface 实时折射其后的窗口背景，不再手绘任何鼠标光晕。
+                GlassSurface {
+                    id: navGlass
+                    anchors.fill: parent
+                    backdrop: windowBackdrop
+                    radius: height / 2
+                    dark: root.darkMode
+                    tintAmount: root.darkMode ? 24 : 52
+                    materialize: 1
+                    light: Qt.point(0, -1)
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: height / 2
+                        color: "transparent"
+                        border.width: 1
+                        border.color: root.glassBorder
+                        z: 3
+                    }
+
+                    Rectangle {
+                        id: navHighlight
+                        y: (navGlass.height - height) / 2
+                        height: 56
+                        radius: 28
+                        visible: false
+                        color: root.darkMode && !root.glassDarkMode ? Qt.rgba(1, 1, 1, 0.135) : root.activeFill
+                        border.width: 1
+                        border.color: root.darkMode && !root.glassDarkMode ? Qt.rgba(1, 1, 1, 0.22) : root.activeBorder
+                        opacity: 0.98
+                        z: 4
+                        Behavior on x { enabled: root.navReady && !root.navDragActive; NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
+                        Behavior on width { enabled: root.navReady && !root.navDragActive; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+                    }
+
+                    Row {
+                        id: navRow
+                        anchors.centerIn: parent
+                        spacing: 10
+                        height: 52
+                        z: 5
+
+                        Repeater {
+                            id: tabsRepeater
+                            model: root.tabs
+                            delegate: Rectangle {
+                                id: tabItem
+                        property bool isActive: root.pageKey === modelData.key
+                        property bool hovered: root.navHoverIndex === index
+                        width: tabLabel.implicitWidth + 44
+                                height: navRow.height
+                                color: "transparent"
+                        Text {
+                            id: tabLabel
+                            anchors.centerIn: parent
+                            text: modelData.title
+                            color: tabItem.isActive ? root.accentInk : root.ink
+                            font.pixelSize: 15
+                            font.weight: tabItem.isActive ? Font.DemiBold : Font.Medium
+                            renderType: Text.NativeRendering
+                            Behavior on color { ColorAnimation { duration: 180 } }
+                        }
+                                Component.onCompleted: Qt.callLater(root.syncHighlight)
+                            }
                         }
                     }
-                    Behavior on x { enabled: root.navReady && !root.navDragActive; NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
-                    Behavior on width { enabled: root.navReady; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
-                }
 
-                Row {
-                    id: navRow
-                    anchors.centerIn: parent
-                    // 高亮块比菜单项宽 +10（左右各 5），间距至少 10 才不会盖到相邻项
-                    spacing: 10
-                    height: 46
-
-                    Repeater {
-                        id: tabsRepeater
-                        model: root.tabs
-                        delegate: Rectangle {
-                            id: tabItem
-                            property bool isActive: root.pageKey === modelData.key
-                            property bool dragPassed: root.navDragActive && root.navDragIndex === index
-                            width: tabLabel.implicitWidth + 44
-                            height: navRow.height
-                            color: "transparent"
-                            scale: tabMouse.pressed && !root.navDragActive ? 0.92 : 1.0
-                            Behavior on scale {
-                                NumberAnimation {
-                                    duration: tabMouse.pressed ? 90 : 440
-                                    easing.type: tabMouse.pressed ? Easing.OutCubic : Easing.OutElastic
-                                    easing.amplitude: 0.9
-                                    easing.period: 0.5
-                                }
+                    MouseArea {
+                        id: navPillMouse
+                        anchors.fill: parent
+                        z: 20
+                        hoverEnabled: true
+                        acceptedButtons: Qt.LeftButton
+                        cursorShape: Qt.PointingHandCursor
+                        preventStealing: true
+                        onPressed: (mouse) => root.beginNavPill(mouse.x, mouse.y)
+                        onPositionChanged: (mouse) => {
+                            if (root.navPressed) root.updateNavPill(mouse.x, mouse.y)
+                            else root.navHoverIndex = root.navIndexAt(mouse.x)
+                        }
+                        onReleased: (mouse) => root.releaseNavPill(mouse.x, mouse.y)
+                        onCanceled: root.cancelNavPill()
+                        onExited: {
+                            if (!root.navPressed) root.navHoverIndex = -1
+                        }
+                        onClicked: {
+                            if (root.navSuppressClick) {
+                                root.navSuppressClick = false
+                                return
                             }
-                            Rectangle {
-                                anchors.fill: parent
-                                anchors.topMargin: 5
-                                anchors.bottomMargin: 5
-                                radius: height / 2
-                                color: (tabHover.hovered || tabMouse.containsMouse) && !tabItem.isActive && !root.navDragActive ? root.hoverFill : "transparent"
-                                Behavior on color { ColorAnimation { duration: 140 } }
-                                HoverHandler { id: tabHover }
-                            }
-                            Text {
-                                id: tabLabel
-                                anchors.centerIn: parent
-                                text: modelData.title
-                                color: (tabItem.isActive || tabItem.dragPassed) ? root.accentInk : root.ink
-                                font.pixelSize: 15
-                                font.weight: (tabItem.isActive || tabItem.dragPassed) ? Font.DemiBold : Font.Medium
-                                renderType: Text.NativeRendering
-                                Behavior on color { ColorAnimation { duration: 180 } }
-                            }
-                            Timer {
-                                id: navLongPress
-                                interval: 200
-                                repeat: false
-                                onTriggered: root.beginNavDrag(root.navPressX)
-                            }
-                            MouseArea {
-                                id: tabMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                preventStealing: true
-                                onPressed: (mouse) => {
-                                    var p = mapToItem(navShell, mouse.x, mouse.y)
-                                    root.navPressX = p.x
-                                    navLongPress.restart()
-                                }
-                                onReleased: {
-                                    navLongPress.stop()
-                                    if (root.navDragActive) root.endNavDrag()
-                                }
-                                onCanceled: {
-                                    navLongPress.stop()
-                                    if (root.navDragActive) root.cancelNavDrag()
-                                }
-                                onPositionChanged: (mouse) => {
-                                    if (navLongPress.running || root.navDragActive) {
-                                        var p = mapToItem(navShell, mouse.x, mouse.y)
-                                        root.navPressX = p.x
-                                        if (root.navDragActive) root.updateNavDrag(p.x)
-                                    }
-                                }
-                                onClicked: {
-                                    if (root.navDragSuppressClick) {
-                                        root.navDragSuppressClick = false
-                                        return
-                                    }
-                                    root.selectTab(index)
-                                }
-                            }
-                            Component.onCompleted: Qt.callLater(root.syncHighlight)
                         }
                     }
                 }
@@ -566,10 +628,16 @@ FluentWindowBase {
         }
 
         Timer {
+            id: navLongPressTimer
+            interval: 200
+            repeat: false
+            onTriggered: root.navLongPressReady = true
+        }
+        Timer {
             id: navSuppressTimer
             interval: 400
             repeat: false
-            onTriggered: root.navDragSuppressClick = false
+            onTriggered: root.navSuppressClick = false
         }
         Timer {
             id: fadeGuard

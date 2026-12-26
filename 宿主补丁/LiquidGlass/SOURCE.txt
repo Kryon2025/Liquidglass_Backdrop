@@ -1,0 +1,4 @@
+LiquidGlass for Qt Quick
+Source: https://github.com/shayann07/liquidglass (ports/qt/LiquidGlass)
+License: Apache-2.0 (see licenses/LICENSE, licenses/NOTICE)
+Shaders compiled with pyside6-qsb (Qt 6.11.2): --glsl "300 es,330" --hlsl 50 --msl 12
