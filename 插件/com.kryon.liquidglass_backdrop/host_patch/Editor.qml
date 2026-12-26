@@ -479,6 +479,7 @@ FluentWindowBase {
                     dark: settingsWindow.darkMode
                     tintAmount: settingsWindow.darkMode ? 24 : 52
                     materialize: 1
+                    followsMovement: true
                     light: Qt.point(0, -1)
 
                     Rectangle {

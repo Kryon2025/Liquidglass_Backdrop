@@ -631,6 +631,7 @@ FluentWindowBase {
                     dark: root.darkMode
                     tintAmount: root.darkMode ? 24 : 52
                     materialize: 1
+                    followsMovement: true
                     light: Qt.point(0, -1)
 
                     Rectangle {
@@ -1091,6 +1092,7 @@ FluentWindowBase {
                     dark: root.darkMode
                     tintAmount: root.darkMode ? 26 : 48
                     materialize: 1
+                    followsMovement: true
                     light: Qt.point(0, -1)
                     Rectangle {
                         anchors.fill: parent
@@ -1216,6 +1218,20 @@ FluentWindowBase {
             clip: true
             z: 2
 
+            // 折射源底：给内容卡片铺一层与窗口背景相同的不透明渐变。
+            // GlassSurface 的 ShaderEffectSource 只会截取 contentCard 自己；
+            // 如果卡片本身是半透明色，截出来的画面 alpha 很低，shader 会把它当白色 → 看起来像一块死白，不是折射。
+            Rectangle {
+                anchors.fill: parent
+                z: -1
+                radius: parent.radius
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: root.glassDarkMode ? "#0A1A26" : (root.glassLightMode ? "#F9FDFF" : (root.darkMode ? "#202020" : "#FFFFFF")) }
+                    GradientStop { position: 0.45; color: root.glassDarkMode ? "#0C2433" : (root.glassLightMode ? "#E7F6FD" : (root.darkMode ? "#202020" : "#FFFFFF")) }
+                    GradientStop { position: 1.0; color: root.glassDarkMode ? "#07141E" : (root.glassLightMode ? "#DDF1FB" : (root.darkMode ? "#202020" : "#FFFFFF")) }
+                }
+            }
+
             Rectangle {
                 // soft sheen at the top of the glass sheet（仅浅色官网风；深色保持原版黑色卡片）
                 visible: !root.darkMode
@@ -1302,6 +1318,7 @@ FluentWindowBase {
                 dark: root.darkMode
                 tintAmount: root.darkMode ? 26 : 48
                 materialize: 1
+                followsMovement: true
                 light: Qt.point(0, -1)
                 Rectangle {
                     anchors.fill: parent
