@@ -801,7 +801,7 @@ FluentWindowBase {
                                 rightBtn.dPressX = mouse.x
                                 rightBtn.dPressY = mouse.y
                                 rightBtn.dTx = 0; rightBtn.dTy = 0
-                                rightBtn.dSx = 1.02; rightBtn.dSy = 1.02
+                                rightBtn.dSx = 1.06; rightBtn.dSy = 1.06
                             }
                             onPositionChanged: (mouse) => {
                                 if (!rightBtn.dPressed) return
@@ -812,8 +812,8 @@ FluentWindowBase {
                                     var ax = Math.abs(dx); var ay = Math.abs(dy)
                                     rightBtn.dTx = Math.sign(dx) * 6 * (1 - 1 / (1 + ax / 80))
                                     rightBtn.dTy = Math.sign(dy) * 6 * (1 - 1 / (1 + ay / 80))
-                                    rightBtn.dSx = 1 + 0.035 / (1 + ay / 120)
-                                    rightBtn.dSy = 1 + 0.035 / (1 + ax / 120)
+                                    rightBtn.dSx = 1 + 0.08 / (1 + ay / 120)
+                                    rightBtn.dSy = 1 + 0.08 / (1 + ax / 120)
                                 }
                             }
                             onReleased: (mouse) => {
@@ -963,7 +963,7 @@ FluentWindowBase {
                         searchArea.dPressX = mouse.x
                         searchArea.dPressY = mouse.y
                         searchArea.dTx = 0; searchArea.dTy = 0
-                        searchArea.dSx = 1.02; searchArea.dSy = 1.02
+                        searchArea.dSx = 1.06; searchArea.dSy = 1.06
                     }
                     onPositionChanged: (mouse) => {
                         if (!searchArea.dPressed) return
@@ -974,8 +974,8 @@ FluentWindowBase {
                             var ax = Math.abs(dx); var ay = Math.abs(dy)
                             searchArea.dTx = Math.sign(dx) * 6 * (1 - 1 / (1 + ax / 80))
                             searchArea.dTy = Math.sign(dy) * 6 * (1 - 1 / (1 + ay / 80))
-                            searchArea.dSx = 1 + 0.035 / (1 + ay / 120)
-                            searchArea.dSy = 1 + 0.035 / (1 + ax / 120)
+                            searchArea.dSx = 1 + 0.08 / (1 + ay / 120)
+                            searchArea.dSy = 1 + 0.08 / (1 + ax / 120)
                         }
                     }
                     onReleased: (mouse) => {
@@ -992,6 +992,55 @@ FluentWindowBase {
                     onClicked: {
                         if (searchArea.dSuppress) { searchArea.dSuppress = false; return }
                         root.expandSearch()
+                    }
+                }
+
+                // 展开成搜索框后：拖左侧搜索图标也能让整个搜索框位移 + 形变（不抢输入框的文字选择）
+                MouseArea {
+                    id: searchExpandedDrag
+                    x: 0
+                    y: 0
+                    width: 44
+                    height: parent.height
+                    z: 10
+                    visible: root.searchExpanded
+                    enabled: root.searchExpanded
+                    preventStealing: true
+                    acceptedButtons: Qt.LeftButton
+                    cursorShape: Qt.SizeAllCursor
+                    onPressed: (mouse) => {
+                        searchArea.dPressed = true
+                        searchArea.dMoved = false
+                        searchArea.dSuppress = false
+                        searchArea.dPressX = mouse.x
+                        searchArea.dPressY = mouse.y
+                        searchArea.dTx = 0; searchArea.dTy = 0
+                        searchArea.dSx = 1.06; searchArea.dSy = 1.06
+                    }
+                    onPositionChanged: (mouse) => {
+                        if (!searchArea.dPressed) return
+                        var dx = mouse.x - searchArea.dPressX
+                        var dy = mouse.y - searchArea.dPressY
+                        if (dx * dx + dy * dy > 64) searchArea.dMoved = true
+                        if (searchArea.dMoved) {
+                            var ax = Math.abs(dx); var ay = Math.abs(dy)
+                            searchArea.dTx = Math.sign(dx) * 6 * (1 - 1 / (1 + ax / 80))
+                            searchArea.dTy = Math.sign(dy) * 6 * (1 - 1 / (1 + ay / 80))
+                            searchArea.dSx = 1 + 0.08 / (1 + ay / 120)
+                            searchArea.dSy = 1 + 0.08 / (1 + ax / 120)
+                        }
+                    }
+                    onReleased: (mouse) => {
+                        var wasDrag = searchArea.dMoved
+                        searchArea.dPressed = false
+                        searchArea.dTx = 0; searchArea.dTy = 0; searchArea.dSx = 1; searchArea.dSy = 1
+                        searchArea.dSuppress = wasDrag
+                        if (!wasDrag) searchInput.forceActiveFocus()
+                    }
+                    onCanceled: {
+                        searchArea.dPressed = false
+                        searchArea.dTx = 0; searchArea.dTy = 0; searchArea.dSx = 1; searchArea.dSy = 1
+                        searchArea.dSuppress = false
                     }
                 }
             }
@@ -1018,20 +1067,37 @@ FluentWindowBase {
                 }
                 Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
+                // 柔和的环境阴影（放在玻璃后面）
                 Rectangle {
                     anchors.fill: parent
+                    anchors.topMargin: 10
+                    anchors.leftMargin: 3
+                    anchors.rightMargin: 3
+                    anchors.bottomMargin: -6
                     radius: 22
-                    color: root.menuBg
-                    border.width: 1
-                    border.color: root.darkMode ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(0.18, 0.24, 0.28, 0.16)
+                    color: root.darkMode ? "#55000000" : "#33143B52"
                     layer.enabled: true
-                    layer.effect: DropShadow {
-                        transparentBorder: true
-                        horizontalOffset: 0
-                        verticalOffset: 10
-                        radius: 26
-                        samples: 31
-                        color: root.darkMode ? "#77000000" : "#33225E7A"
+                    layer.effect: FastBlur { radius: 26; transparentBorder: true }
+                }
+
+                // 现成开源液态玻璃材质（shayann07/liquidglass · Apache-2.0）
+                // 折射面板背后真正的主内容页（contentCard），不再用手绘假高光
+                GlassSurface {
+                    id: searchGlass
+                    anchors.fill: parent
+                    backdrop: contentCard
+                    backdropColor: root.darkMode ? "#202020" : "#FFFFFF"
+                    radius: 22
+                    dark: root.darkMode
+                    tintAmount: root.darkMode ? 26 : 48
+                    materialize: 1
+                    light: Qt.point(0, -1)
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 22
+                        color: "transparent"
+                        border.width: 1
+                        border.color: root.darkMode ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(0.18, 0.24, 0.28, 0.16)
                     }
                 }
 
@@ -1212,20 +1278,37 @@ FluentWindowBase {
                 if (shown) { lastKey = root.openMenu; Qt.callLater(root.updateMenuAnchor) }
             }
 
+            // 柔和的环境阴影（放在玻璃后面）
             Rectangle {
                 anchors.fill: parent
+                anchors.topMargin: 10
+                anchors.leftMargin: 3
+                anchors.rightMargin: 3
+                anchors.bottomMargin: -6
                 radius: 22
-                color: root.menuBg
-                border.width: 1
-                border.color: root.darkMode ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(0.18, 0.24, 0.28, 0.16)
+                color: root.darkMode ? "#55000000" : "#33143B52"
                 layer.enabled: true
-                layer.effect: DropShadow {
-                    transparentBorder: true
-                    horizontalOffset: 0
-                    verticalOffset: 10
-                    radius: 26
-                    samples: 31
-                    color: root.darkMode ? "#77000000" : "#33225E7A"
+                layer.effect: FastBlur { radius: 26; transparentBorder: true }
+            }
+
+            // 现成开源液态玻璃材质（shayann07/liquidglass · Apache-2.0）
+            // 折射面板背后真正的主内容页（contentCard），不再用手绘假高光
+            GlassSurface {
+                id: dropdownGlass
+                anchors.fill: parent
+                backdrop: contentCard
+                backdropColor: root.darkMode ? "#202020" : "#FFFFFF"
+                radius: 22
+                dark: root.darkMode
+                tintAmount: root.darkMode ? 26 : 48
+                materialize: 1
+                light: Qt.point(0, -1)
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 22
+                    color: "transparent"
+                    border.width: 1
+                    border.color: root.darkMode ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(0.18, 0.24, 0.28, 0.16)
                 }
             }
 

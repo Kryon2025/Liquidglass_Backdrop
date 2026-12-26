@@ -39,8 +39,8 @@ Button {
             var ay = Math.abs(dy)
             toolBtn.lgTx = Math.sign(dx) * 6 * (1 - 1 / (1 + ax / 80))
             toolBtn.lgTy = Math.sign(dy) * 6 * (1 - 1 / (1 + ay / 80))
-            toolBtn.lgSx = 1 + 0.035 / (1 + ay / 120)
-            toolBtn.lgSy = 1 + 0.035 / (1 + ax / 120)
+            toolBtn.lgSx = 1 + 0.08 / (1 + ay / 120)
+            toolBtn.lgSy = 1 + 0.08 / (1 + ax / 120)
         }
         onCanceled: {
             toolBtn.lgTx = 0
