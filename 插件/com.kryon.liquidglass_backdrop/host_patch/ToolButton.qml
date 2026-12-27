@@ -4,7 +4,7 @@ import "../../components"
 
 Button {
     id: toolBtn
-    // @liquidglass-host-patch 0.3.0
+    // @liquidglass-host-patch 0.4.0
     // 官网同款 Pill 拖拽物理：按住任意按钮拖动时整体位移、各向异性形变（文字/图标随之），松手弹性回弹
     property bool lgPillActive: false
     property real lgTx: 0
